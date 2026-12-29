@@ -1,0 +1,16 @@
+/* ==========================================================================
+   Halaman Setup Spreadsheet
+   Cuma dipakai modules/setup.
+   ========================================================================== */
+.su .kepala-halaman code { padding: 1px 4px; font-size: 13px; background: #f1f4f8; border-radius: 4px; }
+.su-file { margin-top: 8px; font-size: 14px; }
+.su-ringkas { margin: 12px 0 4px; padding: 10px 12px; font-size: 14px; border-radius: 8px; }
+.su-ringkas.awas { color: #8a4b00; background: #fff4e5; }
+.su-ringkas.ada { color: var(--utama); background: var(--utama-muda); }
+.su-ringkas.aman { color: var(--hijau); background: #e6f4ea; }
+.su-sheet { align-items: flex-start; }
+.su-sheet .log-kiri small + small { margin-top: 2px; }
+.su-awas { color: var(--merah) !important; }
+.su-hasil, .su-lain { margin: 10px 0 0; padding-left: 20px; font-size: 14px; }
+.su-hasil li + li, .su-lain li + li { margin-top: 4px; }
+.su-lain { color: var(--abu); }

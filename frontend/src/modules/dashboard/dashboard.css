@@ -1,0 +1,24 @@
+/* ==========================================================================
+   Halaman Dashboard
+   Cuma dipakai modules/dashboard.
+   ========================================================================== */
+.dash-bagian + .dash-bagian { margin-top: 36px; }
+.dash-bagian-kepala {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  margin-bottom: 14px;
+}
+.dash-isi { transition: opacity .15s; }
+.dash-isi.memuat { opacity: .55; }
+.dash-isi > .panel { margin-bottom: 16px; }
+.dash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.dash-grid > .panel + .panel { margin-top: 0; }
+
+@media (max-width: 767px) {
+  .dash-bagian + .dash-bagian { margin-top: 28px; }
+  .dash-bagian-kepala { flex-direction: column; align-items: stretch; }
+  .dash-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-isi { transition: none; }
+}

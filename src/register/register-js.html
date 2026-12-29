@@ -1,0 +1,46 @@
+<script>
+  (() => {
+    const form = document.getElementById('formRegister');
+    const email = document.getElementById('regEmail');
+    const password = document.getElementById('regPassword');
+    const ulangi = document.getElementById('regUlangi');
+    const btn = document.getElementById('btnRegister');
+    const pesan = document.getElementById('regPesan');
+
+    password.minLength = PUBLIK.minPassword;
+    password.placeholder = 'Minimal ' + PUBLIK.minPassword + ' karakter';
+
+    document.addEventListener('layar:register', () => {
+      password.value = '';
+      ulangi.value = '';
+      pesan.textContent = '';
+    });
+
+    document.getElementById('linkMasuk').addEventListener('click', (e) => {
+      e.preventDefault();
+      App.layar('login');
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      pesan.textContent = '';
+      if (password.value !== ulangi.value) {
+        pesan.textContent = 'Password sama ulangi password-nya beda.';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Mendaftarkan…';
+      try {
+        const res = await App.panggil('register', email.value, password.value);
+        if (res.ok) App.layar('login', { email: email.value.trim(), pesan: res.pesan, sukses: true });
+        else pesan.textContent = res.pesan;
+      } catch (err) {
+        pesan.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Daftar';
+      }
+    });
+  })();
+</script>

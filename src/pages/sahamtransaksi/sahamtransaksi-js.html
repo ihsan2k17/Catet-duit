@@ -1,0 +1,878 @@
+<script>
+  (() => {
+    const LEMBAR_PER_LOT = 100; // aturan BEI: 1 lot = 100 lembar
+    const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+    const formatRp = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
+    const formatAngka = new Intl.NumberFormat('id-ID');
+    const rp = (n) => formatRp.format(Number(n) || 0);
+    const angka = (s) => Number(String(s).replace(/\D/g, '')) || 0; // "9.000" → 9000
+    const $ = (id) => document.getElementById(id);
+
+    // Data dari server, diisi di muat()
+    const state = {
+      daftar: [],     // riwayat transaksi (getDataSahamTransaksi)
+      jenis: [],      // Master Jenis Transaksi (getJenisTransaksi): [{ jenis, arah, ... }]
+      saham: [],      // Master Jenis Saham (getJenisSaham): [{ jenisSaham, keterangan, ... }]
+      sudahMuat: false,
+      galatMaster: [], // alasan kalau master gagal kebaca (mis. kolom belum ada)
+    };
+
+    // jenis → 'Masuk' / 'Keluar' / '' dari kolom "arah" di sheet Master Jenis Transaksi
+    let arahJenis = {};
+    const arahDari = (jenis) => arahJenis[jenis] || '';
+    const tanda = (arah) => (arah === 'Masuk' ? '+' : arah === 'Keluar' ? '−' : '');
+
+    /* ---------- Helper ---------- */
+
+    function el(tag, kelas, teks) {
+      const e = document.createElement(tag);
+      if (kelas) e.className = kelas;
+      if (teks !== undefined) e.textContent = teks;
+      return e;
+    }
+
+    /** '2026-12-05' → 'Sab, 5 Des' (tahun ditulis kalau bukan tahun ini) */
+    function tanggalPendek(p) {
+      if (!p) return '';
+      const [y, m, d] = p.split('-').map(Number);
+      const hari = HARI[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+      return hari + ', ' + d + ' ' + BULAN[m - 1] + (y === new Date().getFullYear() ? '' : ' ' + y);
+    }
+
+    /** Tanggal hari ini di HP/laptop user, format 'yyyy-mm-dd' */
+    function hariIni() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    const nilaiUtama = (t) => Number(t.totalHargaDalamLot) || Number(t.wd) || 0;
+
+    function pesan(teks, sukses) {
+      $('stPesan').textContent = teks || '';
+      $('stPesan').classList.toggle('sukses', !!sukses);
+    }
+
+    /* ---------- Riwayat ---------- */
+
+    function render(list) {
+      $('stSub').textContent = list.length ? list.length + ' transaksi' : '';
+      renderRingkas(list);
+      if (!list.length) {
+        $('stDaftar').replaceChildren(el('p', 'kosong', 'Belum ada transaksi saham.'));
+        return;
+      }
+      $('stDaftar').replaceChildren(...list.map(item));
+    }
+
+    /** Total per jenis, mis. "Pembelian +Rp 5.000.000" "Penjualan −Rp 2.000.000". */
+    function renderRingkas(list) {
+      const total = {};
+      list.forEach((t) => {
+        const j = t.jenis || 'Lainnya';
+        total[j] = (total[j] || 0) + nilaiUtama(t);
+      });
+      $('stRingkas').replaceChildren(...Object.keys(total).map((j) => {
+        const s = el('span', '', j);
+        s.append(el('b', '', tanda(arahDari(j)) + rp(total[j])));
+        return s;
+      }));
+    }
+
+    function item(t) {
+      const baris = el('div', 'st-item');
+
+      // Kiri: "BBCA · Pembelian", bawahnya "Sab, 5 Des · 2 lot × Rp 9.000 · RDN BCA"
+      const lot = Number(t.satuanLot) || 0;
+      const harga = Number(t.hargaPerLembar) || 0;
+      const info = el('div', 'st-info');
+      const judul = el('b', '', t.jenisSaham ? t.jenisSaham + ' · ' : '');
+      const arah = arahDari(t.jenis);
+      const jenis = el('span', 'st-jenis', t.jenis || '-');
+      if (arah) jenis.classList.add(arah.toLowerCase()); // .masuk / .keluar
+      judul.append(jenis);
+      info.append(
+        judul,
+        el('small', '', [
+          tanggalPendek(t.tanggal),
+          lot && harga ? formatAngka.format(lot) + ' lot × ' + rp(harga) : '',
+          t.rekeningDanaNasabah,
+        ].filter(Boolean).join(' · '))
+      );
+
+      // Kanan: nominal, bawahnya PPN kalau ada
+      const kanan = el('div', 'st-kanan');
+      kanan.append(el('span', 'nilai', tanda(arah) + rp(nilaiUtama(t))));
+      if (Number(t.ppn)) kanan.append(el('small', '', 'PPN ' + rp(t.ppn)));
+
+      baris.append(info, kanan);
+      return baris;
+    }
+
+    /* ---------- Buka / tutup modal (dipakai modal Tambah & modal Upload) ---------- */
+
+    // Pindahin modal ke <body>: area konten (<main>) bikin position: fixed jadi nempel ke dia, bukan ke layar.
+    const modal = $('stModal');
+    const modalUpload = $('stModalUpload');
+    document.body.append(modal, modalUpload);
+    let modalAktif = null;
+    let tombolAsal = null;
+
+    function bukaLapisan(m, asal, fokus) {
+      modalAktif = m;
+      tombolAsal = asal;
+      m.hidden = false;
+      document.documentElement.classList.add('st-modal-buka');
+      document.querySelector('.app').inert = true; // isi di belakang modal nggak bisa diklik / difokus
+      if (fokus) fokus.focus();
+    }
+
+    function tutupLapisan() {
+      if (!modalAktif) return;
+      modalAktif.hidden = true;
+      modalAktif = null;
+      document.documentElement.classList.remove('st-modal-buka');
+      document.querySelector('.app').inert = false;
+      if (tombolAsal) tombolAsal.focus();
+    }
+
+    [modal, modalUpload].forEach((m) => {
+      m.querySelectorAll('[data-tutup]').forEach((b) => b.addEventListener('click', tutupLapisan));
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modalAktif) tutupLapisan();
+    });
+
+    /** Teks peringatan kalau master belum kebaca / masih kosong ('' kalau aman) */
+    function cekMaster() {
+      if (!state.sudahMuat) return 'Data master lagi dimuat, tunggu sebentar…';
+      if (state.galatMaster.length) return state.galatMaster.join(' ');
+      const kurang = [];
+      if (!state.jenis.length) kurang.push('Master Jenis Transaksi');
+      if (!state.saham.length) kurang.push('Master Jenis Saham');
+      return kurang.length ? 'Sheet ' + kurang.join(' dan ') + ' masih kosong. Isi dulu di spreadsheet, terus buka ulang halaman ini.' : '';
+    }
+
+    /* ---------- Modal tambah record ---------- */
+
+    /**
+     * Isi pilihan di modal dari data master: dropdown jenis, saran kode saham & RDN, peringatan.
+     * Dipanggil pas modal dibuka, dan lagi pas data master baru dateng (mis. modal kebuka sebelum data selesai dimuat).
+     * Isian yang udah diketik user nggak diubah.
+     */
+    function isiPilihanModal() {
+      const sel = $('stJenisPilih');
+      const lama = sel.value;
+      const jenis = [...new Set(state.jenis.map((j) => j.jenis))];
+      sel.replaceChildren(new Option(state.sudahMuat || jenis.length ? 'Pilih jenis…' : 'Memuat jenis…', ''), ...jenis.map((j) => new Option(j, j)));
+      if (jenis.includes(lama)) sel.value = lama;
+
+      // Saran kode saham dari Master Jenis Saham, saran RDN dari riwayat
+      $('stKodeList').replaceChildren(...state.saham.map((s) => {
+        const o = new Option(s.keterangan, s.jenisSaham);
+        o.value = s.jenisSaham;
+        return o;
+      }));
+      const rdn = [...new Set(state.daftar.map((t) => t.rekeningDanaNasabah).filter(Boolean))];
+      $('stRdnList').replaceChildren(...rdn.map((r) => new Option(r)));
+      if (!$('stRdn').value && rdn.length) $('stRdn').value = rdn[0];
+      cekKode();
+
+      // Master kosong / belum kebaca → kasih tau, tombol Simpan dikunci
+      const peringatan = cekMaster();
+      $('stPeringatan').textContent = peringatan;
+      $('stSimpan').disabled = !!peringatan;
+    }
+
+    function bukaModal() {
+      // Isian awal
+      $('stTanggal').value = hariIni();
+      isiTahun();
+      ['stKode', 'stLot', 'stHarga', 'stPpn'].forEach((id) => ($(id).value = ''));
+      hitungTotal();
+      $('stOleh').textContent = (App.user && App.user.email) || '-';
+      formPesan('');
+      resetScreenshot();
+      isiPilihanModal();
+
+      bukaLapisan(modal, $('stTambah'), state.jenis.length ? $('stJenisPilih') : $('stTanggal'));
+    }
+
+    /** jenis → arah (Masuk / Keluar) dari Master Jenis Transaksi */
+    function susunArah() {
+      arahJenis = {};
+      state.jenis.forEach((j) => {
+        if (j.jenis in arahJenis) return; // jenis dobel di master → yang paling atas yang dipakai
+        const arah = String(j.arah || '').trim().toLowerCase();
+        arahJenis[j.jenis] = arah === 'masuk' ? 'Masuk' : arah === 'keluar' ? 'Keluar' : '';
+      });
+    }
+
+    function formPesan(teks) {
+      $('stFormPesan').textContent = teks || '';
+    }
+
+    function isiTahun() {
+      $('stTahun').value = ($('stTanggal').value || '').slice(0, 4);
+    }
+
+    /**
+     * Rapihin kode saham yang diketik:
+     *  - ada di master dengan ejaan persis → pakai itu
+     *  - ada di master tapi beda huruf besar/kecil → pakai ejaan dari master (buat kode yang campur besar-kecil)
+     *  - nggak ada di master → huruf besar semua (aturan umum kode saham)
+     */
+    function rapihinKode(teks) {
+      const t = String(teks || '').trim();
+      if (!t) return '';
+      const persis = state.saham.find((s) => s.jenisSaham === t);
+      if (persis) return persis.jenisSaham;
+      const mirip = state.saham.find((s) => s.jenisSaham.toUpperCase() === t.toUpperCase());
+      return mirip ? mirip.jenisSaham : t.toUpperCase();
+    }
+
+    /** Saham yang cocok di master (atau undefined) */
+    const sahamDiMaster = (kode) => state.saham.find((s) => s.jenisSaham === kode);
+
+    function cekKode() {
+      const kode = $('stKode').value.trim();
+      const info = $('stKodeInfo');
+      const s = sahamDiMaster(kode);
+      info.classList.toggle('salah', !!kode && !s);
+      info.textContent = !kode ? '' : s ? (s.keterangan || 'Ada di Master Jenis Saham ✓') : 'Kode "' + kode + '" nggak ada di Master Jenis Saham.';
+    }
+
+    function hitungTotal() {
+      const lot = angka($('stLot').value);
+      const harga = angka($('stHarga').value);
+      $('stTotal').textContent = rp(lot * LEMBAR_PER_LOT * harga);
+      $('stRumus').textContent = lot && harga
+        ? formatAngka.format(lot) + ' lot × ' + LEMBAR_PER_LOT + ' lembar × ' + rp(harga)
+        : 'lot × ' + LEMBAR_PER_LOT + ' lembar × harga per lembar';
+    }
+
+    // Kode saham: dirapihin sambil ngetik, posisi kursor dijaga biar nggak loncat ke belakang
+    $('stKode').addEventListener('input', (e) => {
+      const input = e.target;
+      const posisi = input.selectionStart;
+      const rapi = rapihinKode(input.value);
+      if (rapi !== input.value.trim()) {
+        input.value = rapi;
+        if (posisi !== null) input.setSelectionRange(Math.min(posisi, rapi.length), Math.min(posisi, rapi.length));
+      }
+      cekKode();
+    });
+
+    $('stTanggal').addEventListener('input', isiTahun);
+    $('stTanggal').addEventListener('change', isiTahun);
+
+    // Angka: cuma digit, otomatis dikasih titik ribuan (9000 → 9.000)
+    ['stLot', 'stHarga', 'stPpn'].forEach((id) => {
+      $(id).addEventListener('input', (e) => {
+        const n = angka(e.target.value);
+        e.target.value = n ? formatAngka.format(n) : '';
+        if (id !== 'stPpn') hitungTotal();
+      });
+    });
+
+    $('stTambah').addEventListener('click', bukaModal);
+
+    $('stForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      $('stKode').value = rapihinKode($('stKode').value);
+      cekKode();
+
+      const data = {
+        tanggal: $('stTanggal').value,
+        jenis: $('stJenisPilih').value,
+        rekeningDanaNasabah: $('stRdn').value.trim(),
+        jenisSaham: $('stKode').value,
+        satuanLot: angka($('stLot').value),
+        hargaPerLembar: angka($('stHarga').value),
+        ppn: angka($('stPpn').value),
+        bacaId: bacaIdSs,
+      };
+      const salah = (teks, id) => { formPesan(teks); $(id).focus(); };
+      if (!data.tanggal) return salah('Isi tanggalnya dulu.', 'stTanggal');
+      if (!data.jenis) return salah('Pilih jenisnya dulu.', 'stJenisPilih');
+      if (!data.rekeningDanaNasabah) return salah('Isi rekening dana nasabah (RDN) dulu.', 'stRdn');
+      if (!data.jenisSaham) return salah('Isi kode sahamnya dulu.', 'stKode');
+      if (!sahamDiMaster(data.jenisSaham)) return salah('Kode "' + data.jenisSaham + '" nggak ada di Master Jenis Saham.', 'stKode');
+      if (!data.satuanLot) return salah('Isi satuan lot dulu (minimal 1).', 'stLot');
+      if (!data.hargaPerLembar) return salah('Isi harga per lembar dulu.', 'stHarga');
+
+      const btn = $('stSimpan');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan…';
+      formPesan('');
+      try {
+        const res = await App.panggil('saveDataSahamTransaksi', App.token(), data);
+        tutupLapisan();
+        pesan(res && res.pesan ? res.pesan : 'Transaksi saham tersimpan.', true);
+        state.daftar = (await App.panggil('getDataSahamTransaksi', App.token())) || [];
+        render(state.daftar);
+      } catch (err) {
+        if (/Sesi habis|nonaktif/.test(err.message)) { tutupLapisan(); return App.keluar(); }
+        formPesan(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Simpan';
+      }
+    });
+
+    /* ---------- Isi form dari screenshot order (aplikasi sekuritas) ---------- */
+
+    const MAKS_GAMBAR_ASLI = 5 * 1024 * 1024; // gambar yang nggak bisa dikecilin di browser: maks 5 MB
+    let lagiBacaSs = false;
+    let bacaIdSs = ''; // id hasil baca screenshot terakhir, ikut dikirim pas Simpan (buat Log Baca)
+
+    function statusSs(teks, jenis) {
+      const p = $('stSsStatus');
+      p.textContent = teks || '';
+      ['sukses', 'gagal', 'awas'].forEach((k) => p.classList.toggle(k, jenis === k));
+    }
+
+    function resetScreenshot() {
+      bacaIdSs = '';
+      statusSs('');
+      $('stSsTeks').hidden = true;
+      $('stSsTeks').querySelector('pre').textContent = '';
+      $('stSs').classList.remove('seret');
+    }
+
+    /** Kecilin gambar (sisi terpanjang maks 2000px biar tulisannya tetap kebaca), jadi JPEG base64. */
+    function kecilkanGambar(file) {
+      return new Promise((resolve, reject) => {
+        if (!window.URL || !URL.createObjectURL) return reject(new Error('nggak didukung'));
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          const skala = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.naturalWidth * skala));
+          c.height = Math.max(1, Math.round(img.naturalHeight * skala));
+          const ctx = c.getContext('2d');
+          if (!ctx) return reject(new Error('nggak didukung'));
+          ctx.fillStyle = '#fff'; // PNG transparan jadi latar putih
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.9).split(',')[1]);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error('gambar nggak bisa dibuka'));
+        };
+        img.src = url;
+      });
+    }
+
+    async function prosesScreenshot(file) {
+      if (!file || lagiBacaSs) return;
+      const tipe = String(file.type || '').toLowerCase();
+      if (!tipe.startsWith('image/')) return statusSs('Pakai gambar screenshot (JPG/PNG) ya.', 'gagal');
+      lagiBacaSs = true;
+      $('stSsBtn').disabled = true;
+      $('stSsTeks').hidden = true;
+      statusSs('Membaca screenshot…');
+      try {
+        let kirim;
+        try {
+          kirim = { nama: file.name || 'screenshot', tipe: 'image/jpeg', data: await kecilkanGambar(file) };
+        } catch (e) {
+          // Nggak bisa dikecilin di browser ini: kirim aslinya kalau formatnya didukung & nggak kegedean
+          if (file.size > MAKS_GAMBAR_ASLI || !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(tipe)) {
+            throw new Error('Gambar ini nggak bisa dibaca. Pakai screenshot JPG/PNG ya.');
+          }
+          kirim = { nama: file.name || 'screenshot', tipe: tipe, data: await bacaBase64(file) };
+        }
+        const res = await App.panggil('bacaScreenshotSaham', App.token(), kirim);
+        if (!res.ok) return statusSs(res.pesan, 'gagal');
+        isiDariScreenshot(res);
+      } catch (err) {
+        if (/Sesi habis|nonaktif/.test(err.message)) { tutupLapisan(); return App.keluar(); }
+        statusSs(err.message, 'gagal');
+      } finally {
+        lagiBacaSs = false;
+        $('stSsBtn').disabled = false;
+        $('stSsFile').value = '';
+      }
+    }
+
+    /** Isi form dari hasil baca. Nggak langsung disimpen: user cek dulu. */
+    function isiDariScreenshot(res) {
+      bacaIdSs = res.bacaId || '';
+      // Server ngirim daftar master terbaru: kalau yang di halaman ketinggalan / kosong, disegerin dulu
+      if (res.daftarJenis && res.daftarJenis.length) {
+        state.jenis = res.daftarJenis;
+        susunArah();
+      }
+      if (res.daftarSaham && res.daftarSaham.length) state.saham = res.daftarSaham;
+      if (state.sudahMuat && (res.daftarJenis || []).length && (res.daftarSaham || []).length) state.galatMaster = [];
+      isiPilihanModal();
+
+      const kebaca = [];
+      if (res.kode) {
+        $('stKode').value = rapihinKode(res.kode);
+        cekKode();
+        kebaca.push($('stKode').value);
+      }
+      if (res.jenis && [...$('stJenisPilih').options].some((o) => o.value === res.jenis)) {
+        $('stJenisPilih').value = res.jenis;
+        kebaca.push(res.jenis);
+      }
+      if (res.tanggal) {
+        $('stTanggal').value = res.tanggal;
+        isiTahun();
+        kebaca.push(tanggalPendek(res.tanggal));
+      }
+      if (res.lot) $('stLot').value = formatAngka.format(res.lot);
+      if (res.harga) $('stHarga').value = formatAngka.format(res.harga);
+      if (res.lot && res.harga) kebaca.push(formatAngka.format(res.lot) + ' lot × ' + rp(res.harga));
+      else if (res.lot) kebaca.push(formatAngka.format(res.lot) + ' lot');
+      else if (res.harga) kebaca.push('harga ' + rp(res.harga));
+      if (res.fee) {
+        $('stPpn').value = formatAngka.format(res.fee);
+        kebaca.push('biaya ' + rp(res.fee));
+      }
+      hitungTotal();
+      $('stSsTeks').querySelector('pre').textContent = res.teks || '';
+      $('stSsTeks').hidden = !res.teks;
+
+      if (!kebaca.length) return statusSs('Data order nggak ketemu di gambar ini. Pakai screenshot halaman detail order ya.', 'gagal');
+      const kurang = [];
+      if (!res.kode) kurang.push('kode saham');
+      if (!$('stJenisPilih').value) kurang.push('jenis');
+      if (!res.tanggal) kurang.push('tanggal');
+      if (!res.lot) kurang.push('lot');
+      if (!res.harga) kurang.push('harga');
+      const pesanSs = ['Kebaca: ' + kebaca.join(' · ') + '.'];
+      if (res.cocok) pesanSs.push('Total cocok sama nominal di screenshot ✓.');
+      (res.catatan || []).forEach((c) => pesanSs.push(c));
+      if (res.kode && !res.kodeDiMaster) pesanSs.push('Kode ' + res.kode + ' belum ada di Master Jenis Saham.');
+      if (kurang.length) pesanSs.push('Isi manual: ' + kurang.join(', ') + '.');
+      pesanSs.push('Cek dulu, terus Simpan.');
+      const aman = !kurang.length && !(res.catatan || []).length && res.kodeDiMaster;
+      statusSs(pesanSs.join(' '), aman ? 'sukses' : 'awas');
+
+      // Fokus ke isian pertama yang masih kosong, kalau lengkap ke RDN (nggak ada di screenshot)
+      const kosong = ['stJenisPilih', 'stKode', 'stLot', 'stHarga', 'stRdn'].find((id) => !$(id).value.trim());
+      if (kosong) $(kosong).focus();
+    }
+
+    $('stSsBtn').addEventListener('click', () => $('stSsFile').click());
+    $('stSsFile').addEventListener('change', (e) => prosesScreenshot(e.target.files[0]));
+
+    // Seret gambar ke modal Tambah record
+    const adaFile = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+    modal.addEventListener('dragover', (e) => {
+      if (!adaFile(e)) return;
+      e.preventDefault();
+      $('stSs').classList.add('seret');
+    });
+    modal.addEventListener('dragleave', (e) => {
+      if (!modal.contains(e.relatedTarget)) $('stSs').classList.remove('seret');
+    });
+    modal.addEventListener('drop', (e) => {
+      if (!adaFile(e)) return;
+      e.preventDefault();
+      $('stSs').classList.remove('seret');
+      const file = [...e.dataTransfer.files].find((f) => /^image\//i.test(f.type));
+      if (file) prosesScreenshot(file);
+      else statusSs('Yang diseret bukan gambar. Pakai screenshot JPG/PNG ya.', 'gagal');
+    });
+
+    // Tempel screenshot (Ctrl+V) pas modal Tambah record kebuka. Teks biasa tetap ketempel normal di kolomnya.
+    document.addEventListener('paste', (e) => {
+      if (modalAktif !== modal || !e.clipboardData) return;
+      const item = [...(e.clipboardData.items || [])].find((it) => it.kind === 'file' && /^image\//i.test(it.type));
+      if (!item) return;
+      e.preventDefault();
+      prosesScreenshot(item.getAsFile());
+    });
+
+    /* ---------- File Excel (.xlsx) dibikin langsung di browser ----------
+       File .xlsx itu sebenernya file zip isinya beberapa file XML. Di sini dibikin manual
+       (tanpa library) buat template & file hasil upload. */
+
+    const TABEL_CRC = (() => {
+      const t = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+        t[n] = c >>> 0;
+      }
+      return t;
+    })();
+
+    function crc32(b) {
+      let c = 0xFFFFFFFF;
+      for (let i = 0; i < b.length; i++) c = TABEL_CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8);
+      return (c ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    /** [{ nama, isi (teks) }] → Blob zip (tanpa kompresi) */
+    function bikinZip(files, tipe) {
+      const enc = new TextEncoder();
+      const now = new Date();
+      const jam = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+      const tgl = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+      const bagian = [];
+      const pusat = [];
+      let offset = 0;
+      files.forEach((f) => {
+        const nama = enc.encode(f.nama);
+        const isi = enc.encode(f.isi);
+        const crc = crc32(isi);
+        const lokal = new DataView(new ArrayBuffer(30));
+        [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, jam, 2], [12, tgl, 2], [14, crc, 4],
+          [18, isi.length, 4], [22, isi.length, 4], [26, nama.length, 2], [28, 0, 2]]
+          .forEach(([o, v, n]) => (n === 4 ? lokal.setUint32(o, v, true) : lokal.setUint16(o, v, true)));
+        bagian.push(new Uint8Array(lokal.buffer), nama, isi);
+        const c = new DataView(new ArrayBuffer(46));
+        [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, jam, 2], [14, tgl, 2], [16, crc, 4],
+          [20, isi.length, 4], [24, isi.length, 4], [28, nama.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2],
+          [38, 0, 4], [42, offset, 4]]
+          .forEach(([o, v, n]) => (n === 4 ? c.setUint32(o, v, true) : c.setUint16(o, v, true)));
+        pusat.push(new Uint8Array(c.buffer), nama);
+        offset += 30 + nama.length + isi.length;
+      });
+      const ukuranPusat = pusat.reduce((a, x) => a + x.length, 0);
+      const akhir = new DataView(new ArrayBuffer(22));
+      [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, files.length, 2], [10, files.length, 2], [12, ukuranPusat, 4], [16, offset, 4], [20, 0, 2]]
+        .forEach(([o, v, n]) => (n === 4 ? akhir.setUint32(o, v, true) : akhir.setUint16(o, v, true)));
+      return new Blob([...bagian, ...pusat, new Uint8Array(akhir.buffer)], { type: tipe });
+    }
+
+    const escXml = (s) => String(s)
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    function hurufKolom(n) {
+      let s = '';
+      for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+      return s;
+    }
+
+    // Gaya sel (urutan = cellXfs di styles.xml)
+    const GAYA = { biasa: 0, judul: 1, tanggal: 2, rupiah: 3, berhasil: 4, gagal: 5 };
+    // Tanda pembuka XML sengaja dipecah ('<' + '?xml') biar nggak kebaca kayak kode template Apps Script
+    const KEPALA_XML = '<' + '?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const STYLES_XML = KEPALA_XML +
+      '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts>' +
+      '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
+      '<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+      '<fill><patternFill patternType="solid"><fgColor rgb="FFDCE8F5"/><bgColor indexed="64"/></patternFill></fill>' +
+      '<fill><patternFill patternType="solid"><fgColor rgb="FFE6F4EA"/><bgColor indexed="64"/></patternFill></fill>' +
+      '<fill><patternFill patternType="solid"><fgColor rgb="FFFDECEA"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+      '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="6">' +
+      '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+      '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>' +
+      '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+      '<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+      '<xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/>' +
+      '<xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0" applyFill="1"/>' +
+      '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+
+    /** 'yyyy-mm-dd' → nomor tanggal Excel */
+    const serialTanggal = (iso) => {
+      const [y, m, d] = iso.split('-').map(Number);
+      return (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000;
+    };
+
+    /** Sel: teks / angka / { v, s } / { tgl: 'yyyy-mm-dd' } */
+    function xmlSel(sel, ref) {
+      if (sel === null || sel === undefined || sel === '') return '';
+      let v = sel;
+      let s = 0;
+      if (typeof sel === 'object') {
+        s = sel.s || 0;
+        if (sel.tgl) { v = serialTanggal(sel.tgl); s = sel.s || GAYA.tanggal; } else v = sel.v;
+      }
+      const gaya = s ? ' s="' + s + '"' : '';
+      if (typeof v === 'number' && isFinite(v)) return '<c r="' + ref + '"' + gaya + '><v>' + v + '</v></c>';
+      return '<c r="' + ref + '"' + gaya + ' t="inlineStr"><is><t xml:space="preserve">' + escXml(v === undefined ? '' : v) + '</t></is></c>';
+    }
+
+    /**
+     * sheets: [{ nama, kolom: [{ lebar, gaya? }], baris: [[sel, ...]], beku: true/false,
+     *            pilihan: [{ sqref: 'B2:B1001', formula: 'Daftar!$A$2:$A$5', pesan }] }]
+     */
+    function bikinXlsx(sheets) {
+      const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+      const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+      const XML = KEPALA_XML;
+      const files = [
+        { nama: '[Content_Types].xml', isi: XML + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+          '<Default Extension="xml" ContentType="application/xml"/>' +
+          '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+          '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+          sheets.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') +
+          '</Types>' },
+        { nama: '_rels/.rels', isi: XML + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rId1" Type="' + NS_R + '/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+        { nama: 'xl/workbook.xml', isi: XML + '<workbook xmlns="' + NS + '" xmlns:r="' + NS_R + '"><sheets>' +
+          sheets.map((sh, i) => '<sheet name="' + escXml(sh.nama) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') +
+          '</sheets></workbook>' },
+        { nama: 'xl/_rels/workbook.xml.rels', isi: XML + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          sheets.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="' + NS_R + '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') +
+          '<Relationship Id="rId' + (sheets.length + 1) + '" Type="' + NS_R + '/styles" Target="styles.xml"/></Relationships>' },
+        { nama: 'xl/styles.xml', isi: STYLES_XML },
+      ];
+      sheets.forEach((sh, i) => {
+        const pilihan = sh.pilihan || [];
+        files.push({ nama: 'xl/worksheets/sheet' + (i + 1) + '.xml', isi: XML + '<worksheet xmlns="' + NS + '">' +
+          (sh.beku ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : '') +
+          (sh.kolom ? '<cols>' + sh.kolom.map((k, c) => '<col min="' + (c + 1) + '" max="' + (c + 1) + '" width="' + k.lebar + '" customWidth="1"' + (k.gaya ? ' style="' + k.gaya + '"' : '') + '/>').join('') + '</cols>' : '') +
+          '<sheetData>' + sh.baris.map((row, r) => '<row r="' + (r + 1) + '">' + row.map((sel, c) => xmlSel(sel, hurufKolom(c + 1) + (r + 1))).join('') + '</row>').join('') + '</sheetData>' +
+          (pilihan.length ? '<dataValidations count="' + pilihan.length + '">' + pilihan.map((p) =>
+            '<dataValidation type="list" allowBlank="1" showErrorMessage="1" errorTitle="Nggak ada di daftar" error="' + escXml(p.pesan) + '" sqref="' + p.sqref + '">' +
+            '<formula1>' + escXml(p.formula) + '</formula1></dataValidation>').join('') + '</dataValidations>' : '') +
+          '</worksheet>' });
+      });
+      return bikinZip(files, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    }
+
+    function unduh(blob, nama) {
+      try {
+        const url = URL.createObjectURL(blob);
+        const a = el('a');
+        a.href = url;
+        a.download = nama;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (err) {
+        uploadPesan('File gagal di-download: ' + err.message);
+      }
+    }
+
+    /* ---------- Modal upload banyak transaksi ---------- */
+
+    // Kolom template = isian modal Tambah record. Tahun, total, user dihitung otomatis di server.
+    const KOLOM_TEMPLATE = ['tanggal', 'jenis', 'rekening dana nasabah', 'jenis saham', 'satuan lot', 'harga per lembar', 'ppn'];
+    const LEBAR_KOLOM = [
+      { lebar: 14, gaya: GAYA.tanggal }, { lebar: 14 }, { lebar: 24 }, { lebar: 14 },
+      { lebar: 12 }, { lebar: 18, gaya: GAYA.rupiah }, { lebar: 14, gaya: GAYA.rupiah },
+    ];
+    const MAKS_FILE = 5 * 1024 * 1024;
+    let fileDipilih = null;
+    let hasilUpload = null;
+
+    function uploadPesan(teks, netral) {
+      $('stUploadPesan').textContent = teks || '';
+      $('stUploadPesan').classList.toggle('netral', !!netral);
+    }
+
+    function resetUpload() {
+      fileDipilih = null;
+      hasilUpload = null;
+      $('stFile').value = '';
+      $('stNamaFile').textContent = '';
+      $('stHasil').replaceChildren();
+      uploadPesan('');
+      $('stKirimUpload').disabled = true;
+      $('stKirimUpload').textContent = 'Upload & simpan';
+      $('stUploadBatal').textContent = 'Batal';
+    }
+
+    function bukaUpload() {
+      resetUpload();
+      $('stUploadPeringatan').textContent = cekMaster();
+      bukaLapisan(modalUpload, $('stUpload'), $('stTemplate'));
+    }
+
+    /** Template: sheet "Transaksi" (yang diisi) + sheet "Daftar" (pilihan jenis & kode saham dari master) */
+    function downloadTemplate() {
+      const jenis = [...new Set(state.jenis.map((j) => j.jenis))];
+      const saham = state.saham;
+      const pilihan = [];
+      if (jenis.length) pilihan.push({ sqref: 'B2:B1001', formula: 'Daftar!$A$2:$A$' + (jenis.length + 1), pesan: 'Pilih jenis dari daftar (sheet Daftar).' });
+      if (saham.length) pilihan.push({ sqref: 'D2:D1001', formula: 'Daftar!$C$2:$C$' + (saham.length + 1), pesan: 'Kode saham harus ada di Master Jenis Saham (sheet Daftar).' });
+
+      const daftar = [[{ v: 'jenis', s: GAYA.judul }, '', { v: 'jenis saham', s: GAYA.judul }, { v: 'keterangan', s: GAYA.judul }, '', { v: 'petunjuk', s: GAYA.judul }]];
+      const petunjuk = [
+        'Isi transaksi di sheet "Transaksi", satu baris satu transaksi.',
+        'Kolom jenis & jenis saham pilih dari daftar di sheet ini.',
+        'Tanggal: 17/12/2026 atau 2026-12-17. Satuan lot angka bulat.',
+        'ppn boleh kosong. Tahun, total harga, user diisi otomatis.',
+        'Jangan ubah nama kolom di baris pertama.',
+      ];
+      for (let i = 0; i < Math.max(jenis.length, saham.length, petunjuk.length); i++) {
+        daftar.push([jenis[i] || '', '', saham[i] ? saham[i].jenisSaham : '', saham[i] ? saham[i].keterangan : '', '', petunjuk[i] || '']);
+      }
+
+      unduh(bikinXlsx([
+        { nama: 'Transaksi', beku: true, kolom: LEBAR_KOLOM, pilihan: pilihan, baris: [KOLOM_TEMPLATE.map((k) => ({ v: k, s: GAYA.judul }))] },
+        { nama: 'Daftar', beku: true, kolom: [{ lebar: 16 }, { lebar: 3 }, { lebar: 14 }, { lebar: 30 }, { lebar: 3 }, { lebar: 60 }], baris: daftar },
+      ]), 'template transaksi saham.xlsx');
+    }
+
+    /** File hasil: semua baris dari file yang di-upload + status Berhasil / Gagal + alasannya. Bisa langsung dipakai upload ulang. */
+    function downloadHasil() {
+      if (!hasilUpload) return;
+      const judul = KOLOM_TEMPLATE.concat(['status', 'keterangan', 'baris di file']).map((k) => ({ v: k, s: GAYA.judul }));
+      const baris = hasilUpload.hasil.map((h) => [
+        /^\d{4}-\d{2}-\d{2}$/.test(h.tanggal) ? { tgl: h.tanggal } : h.tanggal,
+        h.jenis, h.rekeningDanaNasabah, h.jenisSaham, h.satuanLot,
+        typeof h.hargaPerLembar === 'number' ? { v: h.hargaPerLembar, s: GAYA.rupiah } : h.hargaPerLembar,
+        typeof h.ppn === 'number' && h.ppn ? { v: h.ppn, s: GAYA.rupiah } : (typeof h.ppn === 'number' ? '' : h.ppn),
+        { v: h.status, s: h.status === 'Berhasil' ? GAYA.berhasil : GAYA.gagal },
+        h.keterangan,
+        h.baris,
+      ]);
+      const d = new Date();
+      const cap = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') +
+        ' ' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0');
+      unduh(bikinXlsx([{
+        nama: 'Hasil', beku: true, baris: [judul].concat(baris),
+        kolom: LEBAR_KOLOM.concat([{ lebar: 12 }, { lebar: 60 }, { lebar: 12 }]),
+      }]), 'hasil upload transaksi saham ' + cap + '.xlsx');
+    }
+
+    function tampilHasil(res) {
+      const kelas = !res.gagal ? 'siap' : !res.berhasil ? 'salah' : 'campur';
+      const isi = [el('p', 'st-hasil-ringkas ' + kelas, res.pesan)];
+      const gagal = res.hasil.filter((h) => h.status === 'Gagal');
+      if (gagal.length) {
+        const ul = el('ul', 'st-salah');
+        gagal.slice(0, 20).forEach((h) => ul.append(el('li', '', 'Baris ' + h.baris + ': ' + h.keterangan)));
+        if (gagal.length > 20) ul.append(el('li', '', '… dan ' + (gagal.length - 20) + ' baris gagal lagi (lihat file hasil)'));
+        isi.push(ul);
+      }
+      const tombol = el('button', 'sekunder', '⬇ Download file hasil (.xlsx)');
+      tombol.type = 'button';
+      tombol.id = 'stUnduhHasil';
+      tombol.addEventListener('click', downloadHasil);
+      isi.push(tombol);
+      if (gagal.length) {
+        isi.push(el('p', 'st-hasil-catatan',
+          'File hasil bisa langsung dipakai upload ulang: hapus baris yang "Berhasil", benerin yang "Gagal", terus upload file itu lagi.'));
+      }
+      $('stHasil').replaceChildren(...isi);
+    }
+
+    /** File → base64 (tanpa awalan "data:...;base64,") */
+    function bacaBase64(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(',')[1] || '');
+        r.onerror = () => reject(new Error('File-nya nggak bisa dibaca.'));
+        r.readAsDataURL(file);
+      });
+    }
+
+    function pilihFile(file) {
+      fileDipilih = null;
+      $('stKirimUpload').disabled = true;
+      $('stHasil').replaceChildren();
+      uploadPesan('');
+      if (!file) return;
+      $('stNamaFile').textContent = file.name;
+      if (!/\.(xlsx|xls)$/i.test(file.name)) return uploadPesan('File-nya harus Excel (.xlsx). Pakai file template ya.');
+      if (file.size > MAKS_FILE) return uploadPesan('File kegedean (maks 5 MB).');
+      fileDipilih = file;
+      $('stKirimUpload').disabled = !!cekMaster();
+    }
+
+    async function kirimUpload() {
+      if (!fileDipilih) return;
+      const btn = $('stKirimUpload');
+      btn.disabled = true;
+      btn.textContent = 'Mengupload…';
+      $('stPilihFile').disabled = true;
+      uploadPesan('Lagi dibaca & disimpen, bisa beberapa detik…', true);
+      try {
+        const data = await bacaBase64(fileDipilih);
+        const res = await App.panggil('uploadSahamTransaksi', App.token(), { nama: fileDipilih.name, tipe: fileDipilih.type, data: data });
+        if (!res.ok) {
+          uploadPesan(res.pesan);
+          btn.disabled = false; // file yang sama boleh dicoba lagi
+          return;
+        }
+        uploadPesan('');
+        hasilUpload = res;
+        tampilHasil(res);
+        // File udah diproses: harus pilih file baru dulu kalau mau upload lagi (biar nggak kesimpen dobel)
+        fileDipilih = null;
+        $('stFile').value = '';
+        $('stUploadBatal').textContent = 'Tutup';
+        if (res.berhasil) {
+          pesan(res.pesan, true);
+          state.daftar = (await App.panggil('getDataSahamTransaksi', App.token())) || [];
+          render(state.daftar);
+        }
+      } catch (err) {
+        if (/Sesi habis|nonaktif/.test(err.message)) { tutupLapisan(); return App.keluar(); }
+        uploadPesan(err.message);
+        btn.disabled = !fileDipilih;
+      } finally {
+        btn.textContent = 'Upload & simpan';
+        $('stPilihFile').disabled = false;
+      }
+    }
+
+    $('stUpload').addEventListener('click', bukaUpload);
+    $('stTemplate').addEventListener('click', downloadTemplate);
+    $('stPilihFile').addEventListener('click', () => $('stFile').click());
+    $('stFile').addEventListener('change', (e) => pilihFile(e.target.files[0]));
+    $('stKirimUpload').addEventListener('click', kirimUpload);
+
+    /* ---------- Muat ---------- */
+
+    async function muat() {
+      $('stSub').textContent = 'Memuat…';
+      pesan('');
+      try {
+        // Master gagal kebaca? List tetap tampil (tanpa tanda +/−), alasannya ditampilin di modal.
+        const galat = [];
+        const ambilMaster = (fungsi, nama) => App.panggil(fungsi, App.token()).catch((err) => {
+          if (/Sesi habis|nonaktif/.test(err.message)) throw err;
+          galat.push(nama + ' belum kebaca: ' + err.message);
+          return [];
+        });
+        const [daftar, jenis, saham] = await Promise.all([
+          App.panggil('getDataSahamTransaksi', App.token()),
+          ambilMaster('getJenisTransaksi', 'Master Jenis Transaksi'),
+          ambilMaster('getJenisSaham', 'Master Jenis Saham'),
+        ]);
+        state.daftar = daftar || [];
+        state.jenis = jenis || [];
+        state.saham = saham || [];
+        state.galatMaster = galat;
+        state.sudahMuat = true;
+        susunArah();
+        render(state.daftar);
+        // Modal udah kebuka duluan sebelum data dateng? Segerin pilihannya.
+        if (modalAktif === modal) isiPilihanModal();
+        if (modalAktif === modalUpload) {
+          $('stUploadPeringatan').textContent = cekMaster();
+          $('stKirimUpload').disabled = !fileDipilih || !!cekMaster();
+        }
+      } catch (err) {
+        if (/Sesi habis|nonaktif/.test(err.message)) return App.keluar();
+        $('stSub').textContent = '';
+        pesan(err.message);
+      }
+    }
+
+    document.addEventListener('halaman:sahamtransaksi', muat);
+
+    // Logout → tutup modal & bersihin biar user berikutnya nggak lihat data sebelumnya.
+    document.addEventListener('layar:login', () => {
+      tutupLapisan();
+      Object.assign(state, { daftar: [], jenis: [], saham: [], sudahMuat: false, galatMaster: [] });
+      arahJenis = {};
+      $('stRdn').value = '';
+      $('stDaftar').replaceChildren();
+      $('stRingkas').replaceChildren();
+      $('stSub').textContent = '';
+      pesan('');
+    });
+  })();
+</script>

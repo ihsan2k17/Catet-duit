@@ -1,0 +1,35 @@
+/* ==========================================================================
+   Halaman Transaksi Reksadana
+   Cuma dipakai modules/reksadana.
+   ========================================================================== */
+.rd > .panel + .panel { margin-top: 16px; }
+
+/* Langkah 1: kartu portfolio */
+.rd-portfolio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.rd-portfolio {
+  display: flex; flex-direction: column; align-items: flex-start; min-height: 104px; padding: 16px 18px;
+  font: inherit; text-align: left; color: inherit; background: var(--permukaan);
+  border: 1px solid transparent; border-radius: var(--radius); box-shadow: var(--bayang); cursor: pointer;
+}
+.rd-portfolio:hover, .rd-portfolio:focus-visible { border-color: var(--aksen); }
+.rd-portfolio b { font-size: 16px; color: var(--utama); overflow-wrap: anywhere; }
+.rd-portfolio small { margin-top: 4px; font-size: 13px; color: var(--abu); overflow-wrap: anywhere; }
+.rd-portfolio .rd-jumlah { margin-top: auto; padding-top: 10px; font-size: 12.5px; }
+
+/* Riwayat */
+.rd-jenis { font-weight: 600; }
+
+/* Modal tambah transaksi: hitungan unit & perkiraan keuntungan */
+.rd-hitung { margin-top: 14px; padding: 12px 14px; background: var(--utama-muda); border-radius: 10px; }
+.rd-hitung-baris { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.rd-hitung-baris + .rd-hitung-baris { margin-top: 8px; }
+.rd-hitung small { display: block; font-size: 12.5px; color: var(--abu); }
+.rd-hitung b { font-size: 18px; color: var(--utama); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rd-hitung b.plus { color: var(--hijau); }
+.rd-hitung b.minus { color: var(--merah); }
+.rd-oleh { margin-top: 14px; font-size: 12.5px; color: var(--abu); overflow-wrap: anywhere; }
+
+@media (max-width: 767px) {
+  .rd-portfolio-grid { grid-template-columns: minmax(0, 1fr); }
+  .rd-portfolio { min-height: 0; }
+}

@@ -1,0 +1,106 @@
+<!--
+  Mode cek (debug) buat HP. Cuma aktif kalau link dibuka pakai ?debug=1, mis. .../exec?debug=1 atau .../dev?debug=1.
+  Nampilin ukuran layar vs ukuran app, JS yang macet, dan sentuhan terakhir. Tiap sentuhan dikasih titik merah
+  di posisi yang diterima halaman: kalau titiknya meleset dari jari, berarti area sentuhnya geser.
+  Kotak infonya nggak bisa dipencet (pointer-events: none), jadi nggak ganggu tombol di bawahnya.
+  Aman dihapus kalau udah nggak perlu (hapus file ini + baris include-nya di index.html).
+-->
+<style>
+  #debugInfo {
+    position: fixed; left: 4px; right: 4px; top: 60px; z-index: 9999;
+    padding: 6px 8px; font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap;
+    color: #fff; background: rgba(0, 0, 0, .72); border-radius: 6px; pointer-events: none;
+  }
+  .debug-titik {
+    position: fixed; z-index: 9999; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+    background: rgba(220, 38, 38, .85); border: 2px solid #fff; border-radius: 50%; pointer-events: none;
+  }
+</style>
+<script>
+  (function () {
+    // google.script.url cuma ada di Apps Script. Di tempat lain (tes lokal) mode cek nggak jalan.
+    if (!window.google || !google.script || !google.script.url) return;
+    google.script.url.getLocation(function (lokasi) {
+      if (lokasi && lokasi.parameter && lokasi.parameter.debug === '1') mulaiDebug();
+    });
+
+    function mulaiDebug() {
+      const kotak = document.createElement('div');
+      kotak.id = 'debugInfo';
+      document.body.appendChild(kotak);
+
+      const kejadian = []; // 6 sentuhan / klik terakhir
+      let macetTerlama = 0; // JS paling lama nahan halaman (ms)
+      let jumlahMacet = 0;
+      let waktuSentuhTerakhir = 0;
+
+      // JS yang nahan halaman lebih dari 50 ms (longtask). Nggak semua browser dukung.
+      try {
+        new PerformanceObserver(function (daftar) {
+          const isi = daftar.getEntries();
+          for (let i = 0; i < isi.length; i++) {
+            jumlahMacet += 1;
+            if (isi[i].duration > macetTerlama) macetTerlama = Math.round(isi[i].duration);
+          }
+        }).observe({ type: 'longtask', buffered: true });
+      } catch (e) { /* nggak didukung */ }
+
+      function namaElemen(el) {
+        if (!el || !el.tagName) return '?';
+        // Kena ikon di dalam tombol? tunjukin tombolnya
+        if (el.closest) el = el.closest('button, a, input, select, label, summary') || el;
+        let nama = el.tagName.toLowerCase();
+        if (el.id) nama += '#' + el.id;
+        else if (el.classList && el.classList.length) nama += '.' + el.classList[0];
+        return nama;
+      }
+
+      function catat(e) {
+        const x = Math.round(e.clientX !== undefined ? e.clientX : (e.touches && e.touches[0] ? e.touches[0].clientX : 0));
+        const y = Math.round(e.clientY !== undefined ? e.clientY : (e.touches && e.touches[0] ? e.touches[0].clientY : 0));
+        const sekarang = Math.round(performance.now());
+        let jeda = '';
+        if (e.type === 'pointerdown' || e.type === 'touchstart') waktuSentuhTerakhir = sekarang;
+        else if (waktuSentuhTerakhir) jeda = ' +' + (sekarang - waktuSentuhTerakhir) + 'ms';
+        kejadian.unshift(e.type + ' ' + x + ',' + y + ' → ' + namaElemen(e.target) + jeda);
+        if (kejadian.length > 6) kejadian.pop();
+
+        if (e.type === 'pointerdown') {
+          const titik = document.createElement('div');
+          titik.className = 'debug-titik';
+          titik.style.left = x + 'px';
+          titik.style.top = y + 'px';
+          document.body.appendChild(titik);
+          setTimeout(function () { titik.remove(); }, 2500);
+        }
+        tulis();
+      }
+      // capture: true → kecatat duluan, walaupun ada kode lain yang ngeberhentiin event-nya
+      ['pointerdown', 'pointerup', 'click', 'touchstart', 'pointercancel'].forEach(function (tipe) {
+        document.addEventListener(tipe, catat, { capture: true, passive: true });
+      });
+
+      function tulis() {
+        const vv = window.visualViewport;
+        const app = document.querySelector('.app');
+        const layar = document.querySelector('[data-layar]:not([hidden])');
+        const baris = [
+          'app (iframe) : ' + innerWidth + ' x ' + innerHeight + '  dpr ' + devicePixelRatio,
+          'html         : ' + document.documentElement.clientWidth + ' x ' + document.documentElement.clientHeight,
+          'jendela brws : ' + outerWidth + ' x ' + outerHeight,
+          'layar HP     : ' + screen.width + ' x ' + screen.height + '  (avail ' + screen.availHeight + ')',
+          'visualVP     : ' + (vv ? Math.round(vv.width) + ' x ' + Math.round(vv.height) + '  zoom ' + vv.scale.toFixed(2) + '  geser ' + Math.round(vv.offsetTop) : '-'),
+          'layar aktif  : ' + (layar ? layar.dataset.layar : '-') + (app && !app.hidden ? '  .app tinggi ' + Math.round(app.getBoundingClientRect().height) : ''),
+          'JS macet     : ' + jumlahMacet + 'x, terlama ' + macetTerlama + ' ms',
+          '— sentuhan terakhir —',
+        ].concat(kejadian);
+        kotak.textContent = baris.join('\n');
+      }
+
+      window.addEventListener('resize', tulis);
+      if (window.visualViewport) window.visualViewport.addEventListener('resize', tulis);
+      setInterval(tulis, 1000);
+      tulis();
+    }
+  })();
+</script>

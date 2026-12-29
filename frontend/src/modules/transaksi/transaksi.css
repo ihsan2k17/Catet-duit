@@ -1,0 +1,13 @@
+/* ==========================================================================
+   Halaman Transaksi
+   Cuma dipakai modules/transaksi.
+   ========================================================================== */
+.trx-grid { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.trx-grid h1 { margin-bottom: 14px; }
+.trx-grid > .panel + .panel { margin-top: 0; }
+.trx-item { align-items: flex-start; }
+.trx-item.diedit { margin: 0 -8px; padding: 10px 8px; background: var(--utama-muda); border-radius: 8px; }
+
+@container konten (max-width: 760px) {
+  .trx-grid { grid-template-columns: minmax(0, 1fr); }
+}

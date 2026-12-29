@@ -1,0 +1,469 @@
+<!--
+  Analisa Keuangan: bisa dibuka TANPA login (fungsinya nggak nyentuh spreadsheet).
+  - Belum login : tombol "Analisa Keuangan" di kanan atas halaman login / daftar → popup pilih sub menu → layar "analisa".
+  - Udah login  : lewat sidebar (menu parent "Analisa Keuangan", dibikin di Kelola Menu).
+  Tiap sub menu cuma ada 1 <section data-halaman="..."> di halaman. JS mindahin section itu
+  ke layar publik (belum login) atau ke <main> app (udah login), jadi kodenya nggak dobel.
+  Sub menu baru: tambahin <section data-halaman="..."> di bawah + 1 baris di SUB_ANALISA (analisakeuangan-js).
+-->
+<style>
+  /* ---------- Tombol "Analisa Keuangan" di halaman login & daftar ---------- */
+  button.ak-pemicu {
+    position: fixed; top: 14px; right: 14px; z-index: 5;
+    display: inline-flex; align-items: center; gap: 6px;
+    width: auto; margin: 0; padding: 8px 14px; font-size: 14px;
+    color: var(--biru); background: #fff; border: 1px solid #dadce0; border-radius: 999px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .06);
+  }
+  button.ak-pemicu:hover { border-color: var(--biru); }
+
+  /* ---------- Popup pilih sub menu ---------- */
+  .ak-modal {
+    position: fixed; inset: 0; z-index: 50;
+    display: flex; align-items: center; justify-content: center; padding: 12px;
+  }
+  .ak-modal[hidden] { display: none; }
+  .ak-modal-latar { position: absolute; inset: 0; background: rgba(15, 23, 42, .45); }
+  .ak-modal-kotak {
+    position: relative; display: flex; flex-direction: column;
+    width: min(440px, 100%); max-height: 100%;
+    background: #fff; border-radius: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, .25);
+  }
+  .ak-modal-kepala {
+    flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    padding: 16px 16px 12px 24px; border-bottom: 1px solid #eef0f3;
+  }
+  .ak-modal-kepala h2 { margin: 0; font-size: 18px; color: var(--biru); }
+  .ak-modal-kepala p { margin: 2px 0 0; font-size: 13px; color: var(--abu); }
+  button.ak-tutup {
+    flex: none; width: 36px; height: 36px; margin: 0; padding: 0; font-size: 22px; line-height: 1;
+    color: var(--abu); background: none; border-radius: 8px;
+  }
+  button.ak-tutup:hover { background: #f1f4f8; }
+  .ak-modal-isi { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px 16px; }
+  button.ak-sub {
+    display: flex; align-items: flex-start; gap: 12px;
+    width: 100%; margin: 0 0 8px; padding: 12px 14px; text-align: left; font-weight: 400;
+    color: inherit; background: #fff; border: 1px solid #e3e7ec; border-radius: 10px;
+  }
+  button.ak-sub:last-child { margin-bottom: 0; }
+  button.ak-sub:hover, button.ak-sub:focus-visible { border-color: var(--biru); background: #f5f8fc; }
+  .ak-sub .ikon { flex: none; font-size: 22px; line-height: 1.2; }
+  .ak-sub b { display: block; font-size: 15px; color: var(--biru); }
+  .ak-sub small { display: block; margin-top: 2px; font-size: 13px; color: var(--abu); }
+  html.ak-modal-buka, html.ak-modal-buka body { overflow: hidden; }
+
+  /* ---------- Layar publik (belum login) ---------- */
+  .ak-kepala {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; align-items: center; gap: 8px;
+    min-height: 56px; padding: 8px 12px; color: #fff; background: var(--biru);
+  }
+  .ak-kepala b { flex: 1; font-size: 16px; text-align: center; }
+  .ak-kepala button {
+    width: auto; margin: 0; padding: 7px 12px; font-size: 14px;
+    background: transparent; border: 1px solid rgba(255, 255, 255, .55);
+  }
+  .ak-kepala button:hover { background: rgba(255, 255, 255, .12); }
+  .ak-isi { padding: 24px 16px 40px; }
+  main > .ak-halaman, .ak-isi > .ak-halaman { max-width: 880px; margin: 0 auto; }
+
+  /* ---------- Dipakai semua sub menu ---------- */
+  .ak-halaman { container: ak / inline-size; }
+  .ak-halaman .panel + .panel, .ak-halaman .panel + .ak-hasil { margin-top: 16px; }
+  .ak-halaman .pesan:empty { display: none; }
+  .ak-judul { margin: 22px 0 2px; font-size: 16px; }
+  .panel > .ak-judul:first-child { margin-top: 0; }
+  .ak-ket { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: var(--abu); }
+
+  .dca-baris { padding: 12px 14px 14px; margin-bottom: 10px; background: #f8fafc; border: 1px solid #e8ecf1; border-radius: 10px; }
+  .dca-baris-kepala { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .dca-baris-kepala b { font-size: 14px; }
+  button.dca-hapus {
+    width: auto; margin: 0; padding: 4px 10px; font-size: 13px; font-weight: 600;
+    color: var(--merah); background: none; border-radius: 6px;
+  }
+  button.dca-hapus:hover { background: #fdecea; }
+  .dca-baris-isi { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 0 12px; }
+  .dca-label { display: block; margin: 10px 0 6px; font-size: 13px; font-weight: 600; }
+  .dca-tgl { display: grid; grid-template-columns: 1fr 84px; gap: 6px; }
+  .ak-rp { position: relative; }
+  .ak-hitung { max-width: 220px; }
+  .ak-bantu { display: block; min-height: 16px; margin-top: 4px; font-size: 12px; color: var(--abu); }
+  .ak-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .ak-rp span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 15px; color: var(--abu); pointer-events: none; }
+  .ak-rp input { padding-left: 38px; font-variant-numeric: tabular-nums; }
+  button.dca-tambah, button.kpr-tambah { width: auto; margin: 2px 0 0; padding: 9px 16px; font-size: 14px; }
+
+  /* ---------- Simulasi DCA ---------- */
+  .dca-persen { max-width: 220px; }
+
+  .ak-kpi { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+  .ak-kpi-item { padding: 16px 18px; background: #fff; border-radius: 12px; box-shadow: 0 2px 12px rgba(0, 0, 0, .06); }
+  .ak-kpi-item span { display: block; font-size: 13px; color: var(--abu); }
+  .ak-kpi-item b { display: block; margin-top: 4px; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .ak-kpi-item.utama b { font-size: 26px; color: var(--biru); }
+  .ak-kpi-item small { display: block; margin-top: 4px; font-size: 12px; color: var(--abu); }
+
+  .ak-tabel-wadah { max-height: 520px; overflow: auto; border: 1px solid #eef0f3; border-radius: 8px; }
+  button.ak-semua { width: auto; margin: 12px 0 0; padding: 8px 14px; font-size: 13px; }
+  /* HP: tabel cuma bisa digeser ke samping. Kalau tabel punya scroll atas-bawah sendiri di dalam halaman yang
+     juga di-scroll, jari hampir selalu kena tabel → halamannya kerasa nyangkut / nge-freeze. */
+  @media (max-width: 767px) {
+    .ak-tabel-wadah { max-height: none; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+  }
+  .ak-tabel { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .ak-tabel th {
+    position: sticky; top: 0; padding: 9px 12px; font-size: 12px; font-weight: 600; text-align: right;
+    color: var(--abu); background: #f4f6f9; white-space: nowrap;
+  }
+  .ak-tabel td { padding: 8px 12px; text-align: right; white-space: nowrap; border-top: 1px solid #eef0f3; }
+  .ak-tabel th:nth-child(-n+2), .ak-tabel td:nth-child(-n+2) { text-align: left; }
+  .ak-tabel tr.bolong td { color: var(--abu); background: #fafbfc; }
+  .ak-tabel tr.bolong td:nth-child(2)::after { content: ' · nggak setor'; font-size: 12px; }
+
+  /* ---------- Cek Bunga Kredit Kendaraan ---------- */
+  .ak-ringkas { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 0; font-size: 14px; }
+  .ak-ringkas dt { color: var(--abu); }
+  .ak-ringkas dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .ak-ringkas dd small { display: block; font-size: 12px; font-weight: 400; color: var(--abu); }
+  .ak-catatan { margin: 14px 0 0; }
+
+  /* ---------- Simulasi KPR ---------- */
+  .kpr-skema { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+  .kpr-skema button.ak-sub { margin: 0; }
+  .kpr-kepala { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .kpr-label-skema { display: block; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--abu); }
+  button.kpr-ganti { flex: none; width: auto; margin: 0; padding: 7px 14px; font-size: 13px; }
+  .kpr-bagian > input { max-width: 220px; }
+  .kpr-jenjang {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 10px 12px; margin-bottom: 8px; font-size: 14px;
+    background: #f8fafc; border: 1px solid #e8ecf1; border-radius: 10px;
+  }
+  .kpr-jenjang b { min-width: 74px; }
+  .kpr-jenjang input.kpr-sampai { width: 64px; }
+  .kpr-persen { position: relative; width: 110px; }
+  .kpr-persen input { padding-right: 30px; }
+  .kpr-persen span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--abu); pointer-events: none; }
+  .kpr-jenjang .dca-hapus { margin-left: auto; }
+  .ak-tabel tr.awal-fase td { border-top: 2px solid #c9d3df; }
+  .ak-form-grid .dca-label { margin: 14px 0 6px; } /* sejajar sama label lain di grid */
+  .kpr-tabel-fase td:first-child { white-space: normal; }
+  .kpr-tabel-fase td small { display: block; margin-top: 2px; font-size: 12px; color: var(--abu); }
+  .kpr-tabel-fase th:nth-child(2), .kpr-tabel-fase td:nth-child(2) { text-align: right; }
+  button.ak-link {
+    width: auto; margin: 0; padding: 0; font-size: 12px; font-weight: 600;
+    color: var(--biru); background: none; border: 0; text-decoration: underline; cursor: pointer;
+  }
+
+  @container ak (max-width: 600px) {
+    .ak-form-grid { grid-template-columns: 1fr; }
+    .kpr-skema { grid-template-columns: 1fr; }
+    .ak-ringkas { grid-template-columns: 1fr; gap: 2px; }
+    .ak-ringkas dd { margin-bottom: 10px; text-align: left; }
+    .dca-baris-isi { grid-template-columns: 1fr 1fr; }
+    .dca-uang { grid-column: 1 / -1; }
+    .ak-kpi { grid-template-columns: 1fr 1fr; }
+    .ak-kpi-item.utama { grid-column: 1 / -1; }
+    .ak-kpi-item { padding: 14px; }
+    .ak-kpi-item b { font-size: 17px; white-space: nowrap; }
+    .ak-kpi-item.utama b { font-size: 24px; }
+    .dca-persen, .ak-hitung { max-width: none; }
+  }
+  @container ak (max-width: 380px) {
+    .dca-baris-isi { grid-template-columns: 1fr; }
+    .dca-tgl { grid-template-columns: 1fr 96px; }
+  }
+  @media (max-width: 420px) {
+    .ak-modal { padding: 8px; }
+    .ak-modal-kepala { padding-left: 16px; }
+    .ak-isi { padding: 16px 12px 32px; }
+  }
+</style>
+
+<!-- Popup pilih sub menu (dibuka dari tombol "Analisa Keuangan" / "Menu lain") -->
+<div class="ak-modal" id="akModal" hidden>
+  <div class="ak-modal-latar" data-tutup></div>
+  <div class="ak-modal-kotak" role="dialog" aria-modal="true" aria-labelledby="akModalJudul">
+    <div class="ak-modal-kepala">
+      <div>
+        <h2 id="akModalJudul">Analisa Keuangan</h2>
+        <p>Bisa dipakai tanpa login. Pilih alatnya:</p>
+      </div>
+      <button type="button" class="ak-tutup" data-tutup aria-label="Tutup">×</button>
+    </div>
+    <div class="ak-modal-isi" id="akDaftarSub"></div>
+  </div>
+</div>
+
+<!-- Layar publik: isi sub menu yang dipilih waktu belum login -->
+<div class="ak-layar" data-layar="analisa" hidden>
+  <header class="ak-kepala">
+    <button type="button" id="akKembali">‹ Login</button>
+    <b>Analisa Keuangan</b>
+    <button type="button" data-buka-analisa>Menu lain</button>
+  </header>
+  <div class="ak-isi" id="akIsiPublik">
+
+    <!-- ===================== Sub menu: Simulasi DCA ===================== -->
+    <section class="ak-halaman ak-dca" data-halaman="simulasidca" hidden>
+      <div class="panel">
+        <h1>Simulasi DCA</h1>
+        <p class="sub">Perkiraan hasil investasi rutin tiap bulan dengan bunga majemuk. Nominal per bulan bisa beda tiap periode.</p>
+
+        <label for="dcaPersen">Perkiraan return per tahun (%)</label>
+        <input id="dcaPersen" class="dca-persen" inputmode="decimal" placeholder="Mis. 6 atau 6,32" autocomplete="off">
+
+        <h2 class="ak-judul">Periode investasi</h2>
+        <p class="ak-ket">Bulan yang nggak masuk periode mana pun dianggap nggak setor, tapi saldonya tetap berbunga.</p>
+        <div id="dcaPeriode"></div>
+        <button type="button" class="sekunder dca-tambah" id="dcaTambah">+ Tambah periode</button>
+
+        <p class="pesan" id="dcaPesan" role="alert"></p>
+        <button type="button" class="ak-hitung" id="dcaHitung">Hitung</button>
+      </div>
+
+      <div class="ak-hasil" id="dcaHasil" hidden>
+        <div class="ak-kpi">
+          <div class="ak-kpi-item utama">
+            <span>Perkiraan saldo akhir</span>
+            <b id="dcaSaldo">–</b>
+            <small id="dcaSaldoKet"></small>
+          </div>
+          <div class="ak-kpi-item">
+            <span>Total setoran</span>
+            <b id="dcaSetoran">–</b>
+          </div>
+          <div class="ak-kpi-item">
+            <span>Total bunga</span>
+            <b id="dcaBunga">–</b>
+          </div>
+        </div>
+        <div class="panel">
+          <h2 class="ak-judul">Rincian per bulan</h2>
+          <p class="ak-ket" id="dcaRincianKet"></p>
+          <div class="ak-tabel-wadah">
+            <table class="ak-tabel">
+              <thead>
+                <tr><th>Bulan ke</th><th>Periode</th><th>Setoran</th><th>Bunga</th><th>Saldo</th><th>Total bunga</th></tr>
+              </thead>
+              <tbody id="dcaRincian"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== Sub menu: Cek Bunga Kredit Kendaraan ===================== -->
+    <section class="ak-halaman ak-kkb" data-halaman="kreditkendaraan" hidden>
+      <div class="panel">
+        <h1>Cek Bunga Kredit Kendaraan</h1>
+        <p class="sub">Masukin cicilan yang ditawarin leasing, kelihatan bunganya berapa. Angkanya perkiraan, belum termasuk asuransi &amp; biaya admin.</p>
+
+        <div class="ak-form-grid">
+          <div>
+            <label for="kkbHarga">Harga kendaraan (OTR)</label>
+            <div class="ak-rp"><span>Rp</span><input id="kkbHarga" inputmode="numeric" maxlength="18" autocomplete="off" placeholder="250.000.000" data-rupiah></div>
+          </div>
+          <div>
+            <label for="kkbDp">Uang muka (DP)</label>
+            <div class="ak-rp"><span>Rp</span><input id="kkbDp" inputmode="numeric" maxlength="18" autocomplete="off" placeholder="50.000.000" data-rupiah></div>
+            <small class="ak-bantu" id="kkbDpPersen"></small>
+          </div>
+          <div>
+            <label for="kkbTenor">Tenor</label>
+            <select id="kkbTenor"></select>
+          </div>
+          <div>
+            <label for="kkbBunga">Perkiraan bunga flat (% per tahun)</label>
+            <input id="kkbBunga" inputmode="decimal" maxlength="6" autocomplete="off" placeholder="Mis. 5 atau 5,5">
+            <small class="ak-bantu">Cuma dipakai buat nebak cicilan di bawah.</small>
+          </div>
+          <div>
+            <label for="kkbCicilan">Cicilan per bulan</label>
+            <div class="ak-rp"><span>Rp</span><input id="kkbCicilan" inputmode="numeric" maxlength="18" autocomplete="off" placeholder="6.000.000" data-rupiah></div>
+            <small class="ak-bantu" id="kkbCicilanKet"></small>
+          </div>
+          <div>
+            <label for="kkbTanggal">Jatuh tempo cicilan pertama</label>
+            <input id="kkbTanggal" type="date">
+          </div>
+        </div>
+
+        <p class="pesan" id="kkbPesan" role="alert"></p>
+        <button type="button" class="ak-hitung" id="kkbHitung">Hitung</button>
+      </div>
+
+      <div class="ak-hasil" id="kkbHasil" hidden>
+        <div class="ak-kpi">
+          <div class="ak-kpi-item utama">
+            <span>Bunga flat per tahun</span>
+            <b id="kkbBungaFlat">–</b>
+            <small id="kkbBungaKet"></small>
+          </div>
+          <div class="ak-kpi-item">
+            <span>Total bunga</span>
+            <b id="kkbTotalBunga">–</b>
+          </div>
+          <div class="ak-kpi-item">
+            <span>Total dibayar ke leasing</span>
+            <b id="kkbTotalBayar">–</b>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2 class="ak-judul">Ringkasan</h2>
+          <dl class="ak-ringkas">
+            <dt>Pokok pinjaman (harga − DP)</dt><dd id="kkbPokok">–</dd>
+            <dt>Isi cicilan per bulan</dt><dd id="kkbIsiCicilan">–</dd>
+            <dt>Total uang keluar (DP + semua cicilan)</dt><dd id="kkbTotalKeluar">–</dd>
+            <dt>Jatuh tempo</dt><dd id="kkbJatuhTempo">–</dd>
+            <dt id="kkbBandingLabel" hidden>Dibanding perkiraan bunga lu</dt><dd id="kkbBanding" hidden>–</dd>
+          </dl>
+          <p class="ak-ket ak-catatan">Bunga flat dihitung dari pokok awal terus sampai lunas, padahal pokoknya makin kecil tiap bulan.
+            Bunga efektif itu kalau dihitung kayak bunga bank (dari sisa pokok), angkanya biasanya hampir 2× bunga flat.</p>
+        </div>
+
+        <div class="panel">
+          <h2 class="ak-judul">Jadwal cicilan</h2>
+          <div class="ak-tabel-wadah">
+            <table class="ak-tabel">
+              <thead>
+                <tr><th>Cicilan ke</th><th>Jatuh tempo</th><th>Cicilan</th><th>Udah dibayar</th><th>Sisa</th></tr>
+              </thead>
+              <tbody id="kkbJadwal"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== Sub menu: Simulasi KPR ===================== -->
+    <section class="ak-halaman ak-kpr" data-halaman="simulasikpr" hidden>
+
+      <!-- Langkah 1: pilih skema dulu -->
+      <div class="panel" id="kprLangkahPilih">
+        <h1>Simulasi KPR</h1>
+        <p class="sub">Perkiraan cicilan rumah. Pilih dulu skemanya:</p>
+        <div class="kpr-skema" id="kprDaftarSkema"></div>
+        <p class="ak-ket ak-catatan">Belum termasuk biaya di luar cicilan kayak BPHTB, AJB/notaris, provisi/administrasi, dan asuransi.</p>
+      </div>
+
+      <!-- Langkah 2: isian skema yang dipilih -->
+      <div id="kprLangkahIsi" hidden>
+        <div class="panel">
+          <div class="kpr-kepala">
+            <div>
+              <span class="kpr-label-skema">Skema</span>
+              <h1 id="kprJudulSkema">KPR</h1>
+            </div>
+            <button type="button" class="sekunder kpr-ganti" id="kprGanti">Ganti skema</button>
+          </div>
+          <p class="sub" id="kprKetSkema"></p>
+
+          <div class="ak-form-grid">
+            <div>
+              <label for="kprHarga">Harga rumah</label>
+              <div class="ak-rp"><span>Rp</span><input id="kprHarga" inputmode="numeric" maxlength="18" autocomplete="off" placeholder="500.000.000" data-rupiah></div>
+            </div>
+            <div>
+              <label for="kprDp">Uang muka (DP)</label>
+              <div class="ak-rp"><span>Rp</span><input id="kprDp" inputmode="numeric" maxlength="18" autocomplete="off" placeholder="100.000.000" data-rupiah></div>
+              <small class="ak-bantu" id="kprDpPersen"></small>
+            </div>
+            <div>
+              <label for="kprTenor">Tenor</label>
+              <select id="kprTenor"></select>
+            </div>
+            <div>
+              <span class="dca-label">Mulai cicilan</span>
+              <div id="kprMulai"></div>
+            </div>
+          </div>
+
+          <!-- Konvensional: fixed (bisa berjenjang) → floating -->
+          <div class="kpr-bagian" data-skema="konvensional" hidden>
+            <h2 class="ak-judul">Bunga fixed</h2>
+            <p class="ak-ket">Bisa berjenjang, mis. tahun 1–2 sekian %, terus tahun 3–5 sekian %. Angkanya lihat di brosur bank.</p>
+            <div id="kprJenjang"></div>
+            <button type="button" class="sekunder kpr-tambah" id="kprTambahJenjang">+ Tambah jenjang</button>
+            <label for="kprFloating">Perkiraan bunga floating (% per tahun)</label>
+            <input id="kprFloating" inputmode="decimal" maxlength="6" autocomplete="off" placeholder="Mis. 10 atau 10,5">
+            <small class="ak-bantu" id="kprFloatingKet"></small>
+          </div>
+
+          <!-- Syariah: margin dikunci -->
+          <div class="kpr-bagian" data-skema="syariah" hidden>
+            <label for="kprMargin">Margin per tahun (%)</label>
+            <input id="kprMargin" inputmode="decimal" maxlength="6" autocomplete="off" placeholder="Mis. 7 atau 7,5">
+            <small class="ak-bantu">Di brosur biasanya ditulis "margin setara sekian % per tahun". Cicilannya sama sampai lunas.</small>
+          </div>
+
+          <!-- Subsidi: fixed sampai lunas -->
+          <div class="kpr-bagian" data-skema="subsidi" hidden>
+            <label for="kprBungaSubsidi">Bunga per tahun (%)</label>
+            <input id="kprBungaSubsidi" inputmode="decimal" maxlength="6" autocomplete="off" placeholder="Mis. 5">
+            <small class="ak-bantu">Fixed sampai lunas. Syarat program (batas harga rumah, penghasilan, tenor maksimal) cek ke bank penyalur.</small>
+          </div>
+
+          <!-- In-House: flat -->
+          <div class="kpr-bagian" data-skema="inhouse" hidden>
+            <label for="kprBungaFlat">Bunga flat per tahun (%)</label>
+            <input id="kprBungaFlat" inputmode="decimal" maxlength="6" autocomplete="off" placeholder="Mis. 0 atau 5">
+            <small class="ak-bantu">Isi 0 kalau developer nggak pakai bunga.</small>
+          </div>
+
+          <p class="pesan" id="kprPesan" role="alert"></p>
+          <button type="button" class="ak-hitung" id="kprHitung">Hitung</button>
+        </div>
+
+        <div class="ak-hasil" id="kprHasil" hidden>
+          <div class="ak-kpi">
+            <div class="ak-kpi-item utama">
+              <span>Cicilan per bulan</span>
+              <b id="kprCicilan">–</b>
+              <small id="kprCicilanKet"></small>
+            </div>
+            <div class="ak-kpi-item">
+              <span id="kprBungaLabel">Total bunga</span>
+              <b id="kprTotalBunga">–</b>
+            </div>
+            <div class="ak-kpi-item">
+              <span>Total semua cicilan</span>
+              <b id="kprTotalBayar">–</b>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2 class="ak-judul">Cicilan per fase</h2>
+            <div class="ak-tabel-wadah">
+              <table class="ak-tabel kpr-tabel-fase">
+                <thead>
+                  <tr><th>Fase</th><th>Bunga</th><th>Cicilan per bulan</th></tr>
+                </thead>
+                <tbody id="kprFase"></tbody>
+              </table>
+            </div>
+            <h2 class="ak-judul">Ringkasan</h2>
+            <dl class="ak-ringkas" id="kprRingkas"></dl>
+            <p class="ak-ket ak-catatan">Belum termasuk BPHTB, AJB/notaris, provisi/administrasi, dan asuransi. Bunga floating cuma perkiraan, aslinya ngikut bunga bank saat itu.</p>
+          </div>
+
+          <div class="panel">
+            <h2 class="ak-judul">Jadwal per bulan</h2>
+            <div class="ak-tabel-wadah">
+              <table class="ak-tabel">
+                <thead>
+                  <tr><th>Bulan ke</th><th>Periode</th><th>Bunga</th><th>Cicilan</th><th>Porsi pokok</th><th>Porsi bunga</th><th>Sisa pokok</th></tr>
+                </thead>
+                <tbody id="kprJadwal"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>

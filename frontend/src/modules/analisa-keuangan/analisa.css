@@ -1,0 +1,85 @@
+/* ==========================================================================
+   Analisa Keuangan: Simulasi DCA, Cek Bunga Kredit Kendaraan, Simulasi KPR,
+   plus layar tanpa login (tombol di halaman login + layar publik).
+   ========================================================================== */
+.analisa { max-width: 880px; margin: 0 auto; container: analisa / inline-size; }
+.analisa > .panel h1 { margin-bottom: 2px; }
+.analisa-judul { margin: 22px 0 2px; font-size: 16px; }
+.panel > .analisa-judul:first-child { margin-top: 0; }
+.analisa-ket { margin: 0 0 12px; font-size: 13.5px; line-height: 1.5; color: var(--abu); }
+.analisa-ket.catatan { margin: 14px 0 0; }
+.analisa-hasil { margin-top: 16px; scroll-margin-top: 16px; }
+.analisa-hasil > .panel + .panel { margin-top: 16px; }
+.tombol-hitung { min-width: 180px; margin-top: 8px; }
+.analisa .pesan:empty { display: none; }
+.label-kecil { display: block; margin: 10px 0 6px; font-size: 13px; font-weight: 600; }
+
+/* Bulan (dropdown) + tahun */
+.input-bulan { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 6px; }
+
+/* Kotak persen dengan "%" di kanan */
+.input-persen { position: relative; }
+.input-persen > input { padding-right: 30px; }
+.input-persen > span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--abu); pointer-events: none; }
+
+/* DCA: 1 periode = mulai | selesai | investasi */
+.dca-isi { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 0 12px; }
+.tabel tr.bolong td { color: var(--abu); background: #fafbfc; }
+
+/* Ringkasan: judul kiri, angka kanan */
+.ringkas { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 0; font-size: 14px; }
+.ringkas dt { color: var(--abu); }
+.ringkas dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ringkas dd small { display: block; font-size: 12.5px; font-weight: 400; color: var(--abu); }
+
+/* KPR */
+.kpr-skema { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.kpr-kepala { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.label-skema { display: block; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--abu); }
+.kpr-jenjang {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; padding: 10px 12px; font-size: 14px;
+  background: #f8fafc; border: 1px solid #e8ecf1; border-radius: 10px;
+}
+.kpr-jenjang b { min-width: 74px; }
+.kpr-jenjang .kpr-sampai { width: 64px; }
+.kpr-jenjang .kpr-rate { width: 110px; }
+.kpr-hapus { margin-left: auto; }
+.tabel tr.awal-fase td { border-top: 2px solid #c9d3df; }
+.kpr-tabel-fase td:first-child { white-space: normal; }
+.kpr-tabel-fase td small { display: block; margin-top: 2px; }
+.kpr-tabel-fase th:nth-child(2), .kpr-tabel-fase td:nth-child(2) { text-align: right; }
+
+@container analisa (max-width: 600px) {
+  .kpr-skema { grid-template-columns: minmax(0, 1fr); }
+  .ringkas { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .ringkas dd { margin-bottom: 10px; text-align: left; }
+  .dca-isi { grid-template-columns: 1fr 1fr; }
+  .dca-uang { grid-column: 1 / -1; }
+  .tombol-hitung { width: 100%; }
+}
+@container analisa (max-width: 380px) {
+  .dca-isi { grid-template-columns: minmax(0, 1fr); }
+  .input-bulan { grid-template-columns: minmax(0, 1fr) 96px; }
+}
+
+/* ---------- Tanpa login ---------- */
+.pemicu-analisa {
+  position: fixed; top: calc(14px + var(--aman-atas)); right: 14px; z-index: 5;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--utama); background: var(--permukaan);
+  border: 1px solid var(--garis); border-radius: 999px; box-shadow: 0 2px 8px rgba(0, 0, 0, .06); cursor: pointer;
+}
+.pemicu-analisa:hover { border-color: var(--aksen); }
+
+.publik-kepala {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: 8px;
+  min-height: calc(var(--tinggi-bar) + var(--aman-atas)); padding: var(--aman-atas) 12px 0;
+  color: #fff; background: var(--utama);
+}
+.publik-kepala b { flex: 1; font-size: 16px; text-align: center; }
+.publik-isi { padding: 24px 16px calc(40px + var(--aman-bawah)); container: konten / inline-size; }
+
+@media (max-width: 767px) {
+  .publik-isi { padding: 16px 12px calc(28px + var(--aman-bawah)); }
+}

@@ -1,0 +1,16 @@
+# File yang JANGAN ikut ke GitHub
+
+# Rahasia / setting lokal
+.env.local
+.env.*.local
+.clasprc.json
+
+# Hasil install & build (bisa dibikin ulang: npm install, npm run build)
+node_modules/
+dist/
+
+# Sampah Windows / Mac / log
+Thumbs.db
+desktop.ini
+.DS_Store
+*.log

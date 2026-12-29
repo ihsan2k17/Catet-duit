@@ -1,0 +1,31 @@
+/* ==========================================================================
+   Halaman Kelola User
+   Cuma dipakai modules/kelola-user.
+   ========================================================================== */
+.mu-alat { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
+.mu-cari { flex: 1; min-width: 200px; max-width: 360px; min-height: 40px; }
+.mu-jml { margin-left: 4px; font-size: 12px; opacity: .7; }
+.mu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.mu-kartu { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.mu-kartu.belum { box-shadow: inset 3px 0 0 var(--merah), var(--bayang); }
+.mu-atas { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.mu-avatar {
+  flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px;
+  font-weight: 700; color: var(--utama); background: var(--utama-muda); border-radius: 50%;
+}
+.mu-info { min-width: 0; }
+.mu-email { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mu-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.mu-bawah { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+.mu-role { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 12.5px; font-weight: 600; color: var(--abu); }
+.mu-role select { min-height: 36px; padding: 4px 10px; font-size: 14px; }
+.mu-catatan { font-size: 13px; color: var(--abu); }
+.mu-nonaktif { color: var(--merah); }
+.mu-nonaktif.yakin { color: #fff; background: var(--merah); border-color: var(--merah); }
+
+@media (max-width: 767px) {
+  .mu-cari { max-width: none; }
+  .mu-alat .segmen { width: 100%; }
+  .mu-alat .segmen button { flex: 1; }
+  .mu-grid { grid-template-columns: minmax(0, 1fr); }
+}

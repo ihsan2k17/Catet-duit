@@ -1,0 +1,12 @@
+/* ==========================================================================
+   Halaman Transaksi Saham
+   Cuma dipakai modules/saham.
+   ========================================================================== */
+.st-jenis { font-weight: 600; }
+.st-total {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  margin-top: 14px; padding: 12px 14px; background: var(--utama-muda); border-radius: 10px;
+}
+.st-total small { display: block; font-size: 12.5px; color: var(--abu); }
+.st-total b { font-size: 18px; color: var(--utama); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.st-oleh { margin-top: 14px; font-size: 12.5px; color: var(--abu); overflow-wrap: anywhere; }

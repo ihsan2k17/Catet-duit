@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <meta charset="utf-8">
+    <?!= include_('shared/style') ?>
+  </head>
+  <body>
+    <div class="layar-tengah" data-layar="muat">
+      <div class="kartu"><p class="sub">Memuat…</p></div>
+    </div>
+
+    <?!= include_('login/login') ?>
+    <?!= include_('register/register') ?>
+    <!-- Analisa Keuangan: bisa dibuka tanpa login (popup + layar publik + halaman sub menu) -->
+    <?!= include_('pages/analisakeuangan/analisakeuangan') ?>
+
+    <div class="app" data-layar="app" hidden>
+      <!-- HP: bar atas + tombol buka drawer. Desktop: disembunyiin. -->
+      <header class="topbar-hp">
+        <button class="ikon-btn" id="btnDrawer" type="button" aria-label="Buka menu"
+          aria-controls="sidebar" aria-expanded="false">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <b id="judulHalaman">Catet Duit</b>
+      </header>
+
+      <!-- Desktop: sidebar di kiri. HP: drawer yang geser dari kiri (isinya cuma menu utama). -->
+      <aside class="sidebar" id="sidebar" aria-label="Menu utama">
+        <div class="sidebar-kepala">
+          <b class="brand">Catet Duit</b>
+          <button class="ikon-btn tutup-drawer" id="btnTutupDrawer" type="button" aria-label="Tutup menu">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+        <nav id="menuApp"></nav>
+        <div class="sidebar-kaki">
+          <span id="akunEmail"></span>
+          <button class="kecil" id="btnLogout" type="button">Keluar</button>
+        </div>
+      </aside>
+      <div class="tirai" id="tirai"></div>
+
+      <main>
+        <!-- Halaman baru: tambahin include tampilannya di sini -->
+        <?!= include_('pages/dashboard/dashboard') ?>
+        <?!= include_('pages/transaksi/transaksi') ?>
+        <?!= include_('pages/manageuser/manageuser') ?>
+        <?!= include_('pages/managemenu/managemenu') ?>
+        <?!= include_('pages/sahamtransaksi/sahamtransaksi') ?>
+        <?!= include_('pages/reksadanatransaksi/reksadanatransaksi') ?>
+        <?!= include_('pages/setup/setup') ?>
+        <?!= include_('pages/datamaster/datamaster') ?>
+
+        <section class="panel" data-halaman="kosong" hidden>
+          <p id="pesanKosong"></p>
+        </section>
+      </main>
+
+      <!-- HP: sub menu dari menu utama yang lagi aktif. Desktop: disembunyiin. -->
+      <nav class="bottombar" id="bottomBar" aria-label="Sub menu" hidden></nav>
+    </div>
+
+    <script type="application/json" id="dataPublik"><?!= configPublik_() ?></script>
+    <script>const PUBLIK = JSON.parse(document.getElementById('dataPublik').textContent);</script>
+    <?!= include_('shared/app-js') ?>
+    <?!= include_('shared/excel-js') ?>
+    <!-- Mode cek HP: cuma aktif kalau link dibuka pakai ?debug=1 (aman dihapus kalau udah nggak perlu) -->
+    <?!= include_('shared/debug-js') ?>
+    <?!= include_('login/login-js') ?>
+    <?!= include_('register/register-js') ?>
+    <!-- Halaman baru: tambahin include JS-nya di sini -->
+    <?!= include_('pages/dashboard/dashboard-js') ?>
+    <?!= include_('pages/transaksi/transaksi-js') ?>
+    <?!= include_('pages/manageuser/manageuser-js') ?>
+    <?!= include_('pages/managemenu/managemenu-js') ?>
+    <?!= include_('pages/sahamtransaksi/sahamtransaksi-js') ?>
+    <?!= include_('pages/reksadanatransaksi/reksadanatransaksi-js') ?>
+    <?!= include_('pages/setup/setup-js') ?>
+    <?!= include_('pages/datamaster/datamaster-js') ?>
+    <?!= include_('pages/analisakeuangan/analisakeuangan-js') ?>
+    <script>App.mulai();</script>
+  </body>
+</html>

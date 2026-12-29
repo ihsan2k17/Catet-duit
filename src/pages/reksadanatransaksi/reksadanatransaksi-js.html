@@ -1,0 +1,1133 @@
+<script>
+  /*
+   * Halaman Transaksi Reksadana
+   *
+   * Alur:
+   *   1. Halaman dibuka → muatPortfolio() → kartu portfolio ditampilin (langkah 1).
+   *   2. Kartu diklik → pilihPortfolio() → muatIsi() → isi portfolio + riwayat (langkah 2).
+   *   3. "+ Tambah record" / "Upload transaksi" → modal → simpan ke server → muatIsi() lagi.
+   *      Di modal Tambah record bisa "Upload Screenshot" → bacaScreenshotReksadana → form keisi otomatis.
+   *
+   * Data dari server (ReksadanaTransaksi.js):
+   *   getPortfolioReksadana      → daftar portfolio milik user
+   *   getMasterReksadana         → jenis transaksi, jenis reksadana, produk
+   *   getDataReksadanaTransaksi  → riwayat + ringkasan 1 portfolio
+   *   simpanPortfolioReksadana / hapusPortfolioReksadana / saveDataReksadanaTransaksi / uploadReksadanaTransaksi
+   */
+  (function () {
+    /* ---------- Alat bantu ---------- */
+
+    const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+    const formatRp = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
+    const formatAngka = new Intl.NumberFormat('id-ID');
+    const formatUnit = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 4 });
+
+    function $(id) {
+      return document.getElementById(id);
+    }
+
+    function rp(n) {
+      return formatRp.format(Number(n) || 0);
+    }
+
+    function unit(n) {
+      return formatUnit.format(Number(n) || 0);
+    }
+
+    /** "1.000.000" → 1000000 (buat jumlah uang, angka bulat) */
+    function angkaBulat(teks) {
+      return Number(String(teks).replace(/\D/g, '')) || 0;
+    }
+
+    /**
+     * Angka yang bisa desimal (NAV, unit). Format Indonesia: titik = ribuan, koma = desimal.
+     * "1.234,5678" → 1234.5678   "1234,5" → 1234.5   "1.250.000" → 1250000   "1234.5678" → 1234.5678
+     * Kosong → 0, ngaco → NaN. (Aturannya sama kayak angkaDesimalDariSel_ di server.)
+     */
+    function angkaDesimal(teks) {
+      const s = String(teks || '').replace(/rp/gi, '').replace(/\s/g, '');
+      if (!s) return 0;
+      if (!/^[\d.,]+$/.test(s)) return NaN;
+      if (s.indexOf(',') >= 0) {
+        if (s.lastIndexOf('.') > s.lastIndexOf(',')) return Number(s.replace(/,/g, '')); // 1,234.56 (format Inggris)
+        return Number(s.replace(/\./g, '').replace(',', '.'));
+      }
+      const bagian = s.split('.');
+      let semuaTigaAngka = bagian.length > 1;
+      for (let i = 1; i < bagian.length; i++) {
+        if (!/^\d{3}$/.test(bagian[i])) semuaTigaAngka = false;
+      }
+      if (semuaTigaAngka) return Number(s.replace(/\./g, '')); // 1.250.000 = ribuan
+      if (bagian.length > 2) return Number(bagian.slice(0, -1).join('') + '.' + bagian[bagian.length - 1]);
+      return Number(s);
+    }
+
+    function el(tag, kelas, teks) {
+      const e = document.createElement(tag);
+      if (kelas) e.className = kelas;
+      if (teks !== undefined) e.textContent = teks;
+      return e;
+    }
+
+    function kosongkan(wadah) {
+      while (wadah.firstChild) wadah.removeChild(wadah.firstChild);
+    }
+
+    /** '2026-12-05' → 'Sab, 5 Des' (tahun ditulis kalau bukan tahun ini) */
+    function tanggalPendek(iso) {
+      if (!iso) return '';
+      const y = Number(iso.slice(0, 4));
+      const m = Number(iso.slice(5, 7));
+      const d = Number(iso.slice(8, 10));
+      const hari = HARI[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+      let teks = hari + ', ' + d + ' ' + BULAN[m - 1];
+      if (y !== new Date().getFullYear()) teks += ' ' + y;
+      return teks;
+    }
+
+    /** Tanggal hari ini di HP/laptop user, format 'yyyy-mm-dd' */
+    function hariIni() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    function sesiHabis(err) {
+      return /Sesi habis|nonaktif/.test(err.message);
+    }
+
+    /* ---------- Data ---------- */
+
+    const state = {
+      portfolio: [],      // daftar portfolio milik user
+      terpilih: null,     // portfolio yang lagi dibuka: { portfolioId, portfolio, keterangan }
+      daftar: [],         // riwayat transaksi portfolio terpilih
+      ringkasan: [],      // isi portfolio per produk: { produkReksadana, jenisReksadana, unit, modal, keuntungan }
+      master: { jenisTransaksi: [], jenisReksadana: [], produk: [], galat: [] },
+      masterSiap: false,
+      nomorMinta: 0,      // biar hasil permintaan lama nggak nimpa yang baru
+    };
+
+    /** Arah ('Masuk' / 'Keluar') dari nama jenis transaksi */
+    function arahJenis(jenis) {
+      const daftar = state.master.jenisTransaksi;
+      for (let i = 0; i < daftar.length; i++) {
+        if (daftar[i].jenis === jenis) return daftar[i].arah;
+      }
+      return '';
+    }
+
+    function ringkasanProduk(produk) {
+      for (let i = 0; i < state.ringkasan.length; i++) {
+        if (state.ringkasan[i].produkReksadana === produk) return state.ringkasan[i];
+      }
+      return null;
+    }
+
+    function produkDiMaster(nama) {
+      const daftar = state.master.produk;
+      for (let i = 0; i < daftar.length; i++) {
+        if (daftar[i].produkReksadana === nama) return daftar[i];
+      }
+      return null;
+    }
+
+    /** Peringatan kalau master belum siap / kosong ('' kalau aman) */
+    function cekMaster() {
+      if (!state.masterSiap) return 'Data master lagi dimuat, tunggu sebentar…';
+      const m = state.master;
+      if (m.galat.length) return m.galat.join(' ');
+      const kurang = [];
+      if (!m.jenisTransaksi.length) kurang.push('Master Jenis Transaksi (isi jenis + kolom arah Masuk / Keluar)');
+      if (!m.produk.length) kurang.push('Master Product Reksadana');
+      if (kurang.length) return 'Sheet ' + kurang.join(' dan ') + ' masih kosong. Isi dulu di spreadsheet, terus buka ulang halaman ini.';
+      return '';
+    }
+
+    async function muatMaster() {
+      try {
+        state.master = await App.panggil('getMasterReksadana', App.token());
+      } catch (err) {
+        if (sesiHabis(err)) return App.keluar();
+        state.master = { jenisTransaksi: [], jenisReksadana: [], produk: [], galat: ['Data master belum kebaca: ' + err.message] };
+      }
+      state.masterSiap = true;
+      // Modal udah kebuka duluan sebelum master dateng? Segerin isinya.
+      if (modalAktif === modalTrx) isiPilihanForm();
+      if (modalAktif === modalUpload) cekTombolUpload();
+    }
+
+    /* ===================== Langkah 1: pilih portfolio ===================== */
+
+    function tampilLangkah(langkah) {
+      $('rdPilih').hidden = langkah !== 1;
+      $('rdIsi').hidden = langkah !== 2;
+    }
+
+    function pesanPilih(teks, sukses) {
+      $('rdPilihPesan').textContent = teks || '';
+      $('rdPilihPesan').classList.toggle('sukses', !!sukses);
+    }
+
+    async function muatPortfolio() {
+      tampilLangkah(1);
+      const wadah = $('rdDaftarPortfolio');
+      if (!state.portfolio.length) {
+        kosongkan(wadah);
+        wadah.appendChild(el('p', 'kosong', 'Memuat portfolio…'));
+      }
+      try {
+        state.portfolio = (await App.panggil('getPortfolioReksadana', App.token())) || [];
+        renderPortfolio();
+      } catch (err) {
+        if (sesiHabis(err)) return App.keluar();
+        kosongkan(wadah);
+        pesanPilih(err.message);
+      }
+    }
+
+    function renderPortfolio() {
+      const wadah = $('rdDaftarPortfolio');
+      kosongkan(wadah);
+
+      if (state.portfolio.length === 0) {
+        const kotak = el('div', 'panel rd-kosong-besar');
+        kotak.appendChild(el('p', '', 'Belum ada portfolio. Bikin portfolio pertama lu dulu, misalnya "Dana Darurat" atau "Pensiun".'));
+        const tombol = el('button', '', '+ Bikin portfolio');
+        tombol.type = 'button';
+        tombol.addEventListener('click', function () { bukaModalPortfolio(null, tombol); });
+        kotak.appendChild(tombol);
+        wadah.appendChild(kotak);
+        return;
+      }
+
+      for (let i = 0; i < state.portfolio.length; i++) {
+        const p = state.portfolio[i];
+        const kartu = el('button', 'rd-portfolio');
+        kartu.type = 'button';
+        kartu.appendChild(el('b', '', p.portfolio));
+        if (p.keterangan) kartu.appendChild(el('small', '', p.keterangan));
+        kartu.appendChild(el('small', 'rd-jumlah', p.jumlahTransaksi ? p.jumlahTransaksi + ' transaksi' : 'Belum ada transaksi'));
+        kartu.addEventListener('click', function () { pilihPortfolio(p); });
+        wadah.appendChild(kartu);
+      }
+    }
+
+    function pilihPortfolio(p) {
+      state.terpilih = { portfolioId: p.portfolioId, portfolio: p.portfolio, keterangan: p.keterangan };
+      state.daftar = [];
+      state.ringkasan = [];
+      pesanPilih('');
+      pesan('');
+      batalYakinHapus();
+      muatIsi();
+    }
+
+    /* ===================== Langkah 2: isi portfolio ===================== */
+
+    function pesan(teks, sukses) {
+      $('rdPesan').textContent = teks || '';
+      $('rdPesan').classList.toggle('sukses', !!sukses);
+    }
+
+    function renderKepala() {
+      $('rdJudul').textContent = state.terpilih.portfolio;
+      $('rdKet').textContent = state.terpilih.keterangan || '';
+      $('rdKet').hidden = !state.terpilih.keterangan;
+    }
+
+    async function muatIsi() {
+      tampilLangkah(2);
+      renderKepala();
+      const nomor = ++state.nomorMinta;
+      $('rdSub').textContent = 'Memuat…';
+      if (!state.daftar.length) {
+        kosongkan($('rdDaftar'));
+        kosongkan($('rdRingkasan'));
+        kosongkan($('rdChip'));
+        $('rdIsiSub').textContent = '';
+      }
+      try {
+        const res = await App.panggil('getDataReksadanaTransaksi', App.token(), state.terpilih.portfolioId);
+        if (nomor !== state.nomorMinta) return; // udah pindah portfolio
+        state.terpilih = res.portfolio;
+        state.daftar = res.daftar || [];
+        state.ringkasan = res.ringkasan || [];
+        renderKepala();
+        renderRingkasan();
+        renderDaftar();
+      } catch (err) {
+        if (nomor !== state.nomorMinta) return;
+        if (sesiHabis(err)) return App.keluar();
+        if (/Portfolio nggak ketemu/.test(err.message)) {
+          // Portfolio udah dihapus (mis. dari tab lain) → balik ke pilihan
+          state.terpilih = null;
+          pesanPilih(err.message);
+          return muatPortfolio();
+        }
+        $('rdSub').textContent = '';
+        pesan(err.message);
+      }
+    }
+
+    /** Isi portfolio: unit per produk + modal + keuntungan yang udah kejadian */
+    function renderRingkasan() {
+      const wadah = $('rdRingkasan');
+      const chip = $('rdChip');
+      kosongkan(wadah);
+      kosongkan(chip);
+
+      let totalModal = 0;
+      let totalUntung = 0;
+      let jumlahDipegang = 0;
+      for (let i = 0; i < state.ringkasan.length; i++) {
+        totalModal += state.ringkasan[i].modal;
+        totalUntung += state.ringkasan[i].keuntungan;
+        if (state.ringkasan[i].unit > 0) jumlahDipegang++;
+      }
+      $('rdIsiSub').textContent = jumlahDipegang ? jumlahDipegang + ' produk dipegang' : '';
+
+      if (state.ringkasan.length === 0) {
+        wadah.appendChild(el('p', 'kosong', 'Belum ada transaksi di portfolio ini.'));
+        return;
+      }
+
+      const chipModal = el('span', '', 'Modal');
+      chipModal.appendChild(el('b', '', rp(totalModal)));
+      const chipUntung = el('span', '', 'Keuntungan terealisasi');
+      chipUntung.appendChild(el('b', '', (totalUntung > 0 ? '+' : totalUntung < 0 ? '−' : '') + rp(Math.abs(totalUntung))));
+      chip.appendChild(chipModal);
+      chip.appendChild(chipUntung);
+
+      for (let i = 0; i < state.ringkasan.length; i++) {
+        const r = state.ringkasan[i];
+        const baris = el('div', 'rd-item');
+
+        const kiri = el('div', 'rd-info');
+        kiri.appendChild(el('b', '', r.produkReksadana));
+        kiri.appendChild(el('small', '', r.jenisReksadana + ' · ' + r.jumlahTransaksi + ' transaksi'));
+
+        const kanan = el('div', 'rd-kanan');
+        kanan.appendChild(el('span', 'nilai', r.unit > 0 ? unit(r.unit) + ' unit' : 'Habis dijual'));
+        if (r.unit > 0) kanan.appendChild(el('small', '', 'modal ' + rp(r.modal)));
+
+        baris.appendChild(kiri);
+        baris.appendChild(kanan);
+        wadah.appendChild(baris);
+      }
+    }
+
+    function renderDaftar() {
+      const wadah = $('rdDaftar');
+      kosongkan(wadah);
+      $('rdSub').textContent = state.daftar.length ? state.daftar.length + ' transaksi' : '';
+      if (state.daftar.length === 0) {
+        wadah.appendChild(el('p', 'kosong', 'Belum ada transaksi. Klik "+ Tambah record" buat nyatet yang pertama.'));
+        return;
+      }
+      for (let i = 0; i < state.daftar.length; i++) {
+        wadah.appendChild(itemTransaksi(state.daftar[i]));
+      }
+    }
+
+    /** 1 baris riwayat: "Produk · Pembelian" / "Sab, 5 Des · 123,4567 unit × NAV Rp 1.234" ... kanan: ±Rp */
+    function itemTransaksi(t) {
+      const baris = el('div', 'rd-item');
+
+      const kiri = el('div', 'rd-info');
+      const judul = el('b', '', t.produkReksadana + ' · ');
+      const jenis = el('span', 'rd-jenis', t.jenisTransaksi);
+      if (t.arah === 'Masuk') jenis.classList.add('masuk');
+      if (t.arah === 'Keluar') jenis.classList.add('keluar');
+      judul.appendChild(jenis);
+      kiri.appendChild(judul);
+      kiri.appendChild(el('small', '', tanggalPendek(t.tanggal) + ' · ' + unit(t.jumlahUnit) + ' unit × NAV ' + unit(t.nav)));
+
+      const kanan = el('div', 'rd-kanan');
+      let tanda = '';
+      if (t.arah === 'Masuk') tanda = '+';
+      if (t.arah === 'Keluar') tanda = '−';
+      kanan.appendChild(el('span', 'nilai', tanda + rp(t.jumlahUang)));
+      if (t.keuntungan !== null && t.keuntungan !== undefined) {
+        const untung = Number(t.keuntungan);
+        const kelas = untung >= 0 ? 'untung' : 'rugi';
+        kanan.appendChild(el('small', kelas, (untung >= 0 ? 'Untung ' : 'Rugi ') + rp(Math.abs(untung))));
+      }
+
+      baris.appendChild(kiri);
+      baris.appendChild(kanan);
+      return baris;
+    }
+
+    /* ===================== Buka / tutup modal ===================== */
+
+    // Pindahin modal ke <body>: area konten (<main>) bikin position: fixed jadi nempel ke dia, bukan ke layar.
+    const modalPortfolio = $('rdModalPortfolio');
+    const modalTrx = $('rdModal');
+    const modalUpload = $('rdModalUpload');
+    document.body.appendChild(modalPortfolio);
+    document.body.appendChild(modalTrx);
+    document.body.appendChild(modalUpload);
+    let modalAktif = null;
+    let tombolAsal = null;
+
+    function bukaLapisan(modal, asal, fokus) {
+      modalAktif = modal;
+      tombolAsal = asal;
+      modal.hidden = false;
+      document.documentElement.classList.add('rd-modal-buka');
+      document.querySelector('.app').inert = true; // isi di belakang modal nggak bisa diklik / difokus
+      if (fokus) fokus.focus();
+    }
+
+    function tutupLapisan() {
+      if (!modalAktif) return;
+      modalAktif.hidden = true;
+      modalAktif = null;
+      document.documentElement.classList.remove('rd-modal-buka');
+      document.querySelector('.app').inert = false;
+      if (tombolAsal && document.body.contains(tombolAsal)) tombolAsal.focus();
+    }
+
+    const semuaModal = [modalPortfolio, modalTrx, modalUpload];
+    for (let i = 0; i < semuaModal.length; i++) {
+      const tombolTutup = semuaModal[i].querySelectorAll('[data-tutup]');
+      for (let j = 0; j < tombolTutup.length; j++) tombolTutup[j].addEventListener('click', tutupLapisan);
+    }
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && modalAktif) tutupLapisan();
+    });
+
+    /* ===================== Modal tambah / ubah portfolio ===================== */
+
+    let portfolioDiubah = null; // null = tambah baru, isi = portfolio yang lagi diubah
+
+    function bukaModalPortfolio(p, asal) {
+      portfolioDiubah = p;
+      $('rdPortfolioJudul').textContent = p ? 'Ubah portfolio' : 'Tambah portfolio';
+      $('rdNamaPortfolio').value = p ? p.portfolio : '';
+      $('rdKetPortfolio').value = p ? (p.keterangan || '') : '';
+      $('rdPortfolioPesan').textContent = '';
+      bukaLapisan(modalPortfolio, asal, $('rdNamaPortfolio'));
+    }
+
+    $('rdFormPortfolio').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      const nama = $('rdNamaPortfolio').value.trim();
+      if (!nama) {
+        $('rdPortfolioPesan').textContent = 'Isi nama portfolio dulu.';
+        $('rdNamaPortfolio').focus();
+        return;
+      }
+      const tombol = $('rdSimpanPortfolio');
+      tombol.disabled = true;
+      tombol.textContent = 'Menyimpan…';
+      try {
+        const data = { portfolio: nama, keterangan: $('rdKetPortfolio').value.trim() };
+        if (portfolioDiubah) data.portfolioId = portfolioDiubah.portfolioId;
+        const res = await App.panggil('simpanPortfolioReksadana', App.token(), data);
+        if (!res.ok) {
+          $('rdPortfolioPesan').textContent = res.pesan;
+          return;
+        }
+        tutupLapisan();
+        if (portfolioDiubah) {
+          // Ganti nama → muat ulang isinya (transaksi ikut pindah nama)
+          state.terpilih.portfolio = res.portfolio.portfolio;
+          state.terpilih.keterangan = res.portfolio.keterangan;
+          pesan(res.pesan, true);
+          muatIsi();
+        } else {
+          // Portfolio baru → langsung dibuka
+          state.portfolio.push(res.portfolio);
+          pilihPortfolio(res.portfolio);
+          pesan(res.pesan + ' Sekarang tinggal catat transaksinya.', true);
+        }
+      } catch (err) {
+        if (sesiHabis(err)) { tutupLapisan(); return App.keluar(); }
+        $('rdPortfolioPesan').textContent = err.message;
+      } finally {
+        tombol.disabled = false;
+        tombol.textContent = 'Simpan';
+      }
+    });
+
+    $('rdTambahPortfolio').addEventListener('click', function () {
+      bukaModalPortfolio(null, $('rdTambahPortfolio'));
+    });
+
+    $('rdUbahPortfolio').addEventListener('click', function () {
+      if (state.terpilih) bukaModalPortfolio(state.terpilih, $('rdUbahPortfolio'));
+    });
+
+    // Hapus: klik pertama → "Yakin hapus?", klik kedua (dalam 4 detik) → beneran dihapus
+    let timerHapus = null;
+
+    function batalYakinHapus() {
+      clearTimeout(timerHapus);
+      $('rdHapusPortfolio').classList.remove('yakin');
+      $('rdHapusPortfolio').textContent = 'Hapus';
+      $('rdHapusPortfolio').disabled = false;
+    }
+
+    $('rdHapusPortfolio').addEventListener('click', async function () {
+      const tombol = $('rdHapusPortfolio');
+      if (!state.terpilih) return;
+      if (!tombol.classList.contains('yakin')) {
+        tombol.classList.add('yakin');
+        tombol.textContent = 'Yakin hapus?';
+        timerHapus = setTimeout(batalYakinHapus, 4000);
+        return;
+      }
+      clearTimeout(timerHapus);
+      tombol.disabled = true;
+      tombol.textContent = 'Menghapus…';
+      try {
+        const res = await App.panggil('hapusPortfolioReksadana', App.token(), state.terpilih.portfolioId);
+        batalYakinHapus();
+        if (!res.ok) {
+          pesan(res.pesan);
+          return;
+        }
+        state.terpilih = null;
+        pesanPilih(res.pesan, true);
+        muatPortfolio();
+      } catch (err) {
+        batalYakinHapus();
+        if (sesiHabis(err)) return App.keluar();
+        pesan(err.message);
+      }
+    });
+
+    $('rdGanti').addEventListener('click', function () {
+      state.terpilih = null;
+      state.nomorMinta++; // hasil muatIsi yang masih jalan dibuang
+      pesanPilih('');
+      batalYakinHapus();
+      muatPortfolio();
+    });
+
+    /* ===================== Modal tambah transaksi ===================== */
+
+    function formPesan(teks) {
+      $('rdFormPesan').textContent = teks || '';
+    }
+
+    /** Isi dropdown di form dari master. Isian yang udah dipilih user dijaga. */
+    function isiPilihanForm() {
+      const m = state.master;
+
+      const selJenis = $('rdJenisTrx');
+      const jenisLama = selJenis.value;
+      kosongkan(selJenis);
+      selJenis.appendChild(new Option(state.masterSiap ? 'Pilih jenis…' : 'Memuat…', ''));
+      for (let i = 0; i < m.jenisTransaksi.length; i++) {
+        selJenis.appendChild(new Option(m.jenisTransaksi[i].jenis, m.jenisTransaksi[i].jenis));
+      }
+      selJenis.value = jenisLama;
+      if (selJenis.value !== jenisLama) selJenis.value = '';
+
+      const selJenisRd = $('rdJenisRd');
+      const jenisRdLama = selJenisRd.value;
+      kosongkan(selJenisRd);
+      selJenisRd.appendChild(new Option('Semua jenis', ''));
+      for (let i = 0; i < m.jenisReksadana.length; i++) {
+        selJenisRd.appendChild(new Option(m.jenisReksadana[i].jenisReksadana, m.jenisReksadana[i].jenisReksadana));
+      }
+      selJenisRd.value = jenisRdLama;
+      if (selJenisRd.value !== jenisRdLama) selJenisRd.value = '';
+
+      isiPilihanProduk();
+
+      const peringatan = cekMaster();
+      $('rdPeringatan').textContent = peringatan;
+      $('rdSimpan').disabled = !!peringatan;
+    }
+
+    /** Dropdown produk, disaring sesuai jenis reksadana yang dipilih */
+    function isiPilihanProduk() {
+      const sel = $('rdProduk');
+      const lama = sel.value;
+      const jenis = $('rdJenisRd').value;
+      kosongkan(sel);
+      sel.appendChild(new Option('Pilih produk…', ''));
+      const daftar = state.master.produk;
+      for (let i = 0; i < daftar.length; i++) {
+        if (jenis && daftar[i].jenisReksadana !== jenis) continue;
+        sel.appendChild(new Option(daftar[i].produkReksadana, daftar[i].produkReksadana));
+      }
+      sel.value = lama;
+      if (sel.value !== lama) sel.value = '';
+      infoProduk();
+      hitung();
+    }
+
+    /** Info di bawah produk: unit yang udah dipunya di portfolio ini */
+    function infoProduk() {
+      const info = $('rdProdukInfo');
+      const produk = $('rdProduk').value;
+      info.classList.remove('salah');
+      if (!produk) {
+        info.textContent = '';
+        return;
+      }
+      const r = ringkasanProduk(produk);
+      if (r && r.unit > 0) {
+        info.textContent = 'Punya ' + unit(r.unit) + ' unit di portfolio ini · modal rata-rata ' + rp(r.modal / r.unit) + '/unit';
+      } else {
+        info.textContent = 'Belum punya unit produk ini di portfolio ini.';
+      }
+    }
+
+    /** Jumlah unit (otomatis kalau kosong) + perkiraan keuntungan kalau penjualan */
+    function hitung() {
+      const uang = angkaBulat($('rdUang').value);
+      const nav = angkaDesimal($('rdNav').value);
+      const unitIsi = angkaDesimal($('rdUnit').value);
+      let jumlahUnit = 0;
+
+      if (unitIsi > 0) {
+        jumlahUnit = unitIsi;
+        $('rdRumus').textContent = 'diisi manual';
+      } else if (uang > 0 && nav > 0) {
+        jumlahUnit = Math.round((uang / nav) * 10000) / 10000;
+        $('rdRumus').textContent = rp(uang) + ' ÷ ' + unit(nav);
+      } else {
+        $('rdRumus').textContent = 'jumlah uang ÷ NAV';
+      }
+      $('rdUnitHasil').textContent = unit(jumlahUnit) + ' unit';
+
+      // Penjualan: perkiraan keuntungan dari modal rata-rata (hitungan pastinya di server)
+      const keluar = arahJenis($('rdJenisTrx').value) === 'Keluar';
+      const r = ringkasanProduk($('rdProduk').value);
+      const barisUntung = $('rdBarisUntung');
+      barisUntung.hidden = !(keluar && r && r.unit > 0 && jumlahUnit > 0 && uang > 0);
+      if (!barisUntung.hidden) {
+        const untung = Math.round(uang - Math.min(jumlahUnit, r.unit) * (r.modal / r.unit));
+        $('rdUntung').textContent = (untung >= 0 ? '+' : '−') + rp(Math.abs(untung));
+        $('rdUntung').className = untung >= 0 ? 'untung' : 'rugi';
+      }
+      if (keluar && $('rdProduk').value && jumlahUnit > 0) {
+        const punya = r ? r.unit : 0;
+        if (jumlahUnit > punya + 0.00005) {
+          $('rdProdukInfo').textContent = 'Unit nggak cukup: cuma punya ' + unit(punya) + ' unit, mau dijual ' + unit(jumlahUnit) + ' unit.';
+          $('rdProdukInfo').classList.add('salah');
+          return;
+        }
+      }
+      if ($('rdProdukInfo').classList.contains('salah')) infoProduk();
+    }
+
+    function bukaModalTrx() {
+      $('rdTanggal').value = hariIni();
+      $('rdTahun').value = hariIni().slice(0, 4);
+      $('rdUang').value = '';
+      $('rdNav').value = '';
+      $('rdUnit').value = '';
+      $('rdOlehPortfolio').textContent = state.terpilih.portfolio;
+      $('rdOleh').textContent = (App.user && App.user.email) || '-';
+      formPesan('');
+      resetScreenshot();
+      isiPilihanForm();
+      bukaLapisan(modalTrx, $('rdTambah'), $('rdJenisTrx'));
+    }
+
+    $('rdTambah').addEventListener('click', bukaModalTrx);
+
+    $('rdTanggal').addEventListener('input', function () {
+      $('rdTahun').value = $('rdTanggal').value.slice(0, 4);
+    });
+    $('rdJenisTrx').addEventListener('change', hitung);
+    $('rdJenisRd').addEventListener('change', isiPilihanProduk);
+    $('rdProduk').addEventListener('change', function () {
+      // Pilih produk waktu jenis masih "Semua jenis" → jenisnya ikut keisi
+      const p = produkDiMaster($('rdProduk').value);
+      if (p && !$('rdJenisRd').value) $('rdJenisRd').value = p.jenisReksadana;
+      infoProduk();
+      hitung();
+    });
+
+    // Jumlah uang: cuma digit, otomatis dikasih titik ribuan (1000000 → 1.000.000)
+    $('rdUang').addEventListener('input', function () {
+      const n = angkaBulat($('rdUang').value);
+      $('rdUang').value = n ? formatAngka.format(n) : '';
+      hitung();
+    });
+    // NAV & unit: boleh angka, titik, koma
+    ['rdNav', 'rdUnit'].forEach(function (id) {
+      $(id).addEventListener('input', function () {
+        const bersih = $(id).value.replace(/[^\d.,]/g, '');
+        if (bersih !== $(id).value) $(id).value = bersih;
+        hitung();
+      });
+    });
+
+    $('rdForm').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      const data = {
+        portfolioId: state.terpilih.portfolioId,
+        tanggal: $('rdTanggal').value,
+        jenisTransaksi: $('rdJenisTrx').value,
+        jenisReksadana: $('rdJenisRd').value,
+        produkReksadana: $('rdProduk').value,
+        jumlahUang: angkaBulat($('rdUang').value),
+        nav: angkaDesimal($('rdNav').value),
+        jumlahUnit: angkaDesimal($('rdUnit').value),
+        bacaId: bacaIdSs, // dari screenshot → dicatat ke Log Baca Reksadana
+      };
+
+      function salah(teks, id) {
+        formPesan(teks);
+        $(id).focus();
+      }
+      if (!data.tanggal) return salah('Isi tanggalnya dulu.', 'rdTanggal');
+      if (!data.jenisTransaksi) return salah('Pilih jenis transaksinya dulu.', 'rdJenisTrx');
+      if (!data.produkReksadana) return salah('Pilih produk reksadananya dulu.', 'rdProduk');
+      if (!data.jumlahUang) return salah('Isi jumlah uang dulu.', 'rdUang');
+      if (!(data.nav > 0)) return salah('Isi NAV dulu (pakai koma buat desimal, mis. 1.234,5678).', 'rdNav');
+      if (Number.isNaN(data.jumlahUnit)) return salah('Jumlah unit nggak kebaca. Pakai koma buat desimal, mis. 123,4567.', 'rdUnit');
+
+      const tombol = $('rdSimpan');
+      tombol.disabled = true;
+      tombol.textContent = 'Menyimpan…';
+      formPesan('');
+      try {
+        const res = await App.panggil('saveDataReksadanaTransaksi', App.token(), data);
+        tutupLapisan();
+        pesan(res.pesan, true);
+        muatIsi();
+      } catch (err) {
+        if (sesiHabis(err)) { tutupLapisan(); return App.keluar(); }
+        formPesan(err.message);
+      } finally {
+        tombol.disabled = !!cekMaster();
+        tombol.textContent = 'Simpan';
+      }
+    });
+
+    /* ===================== Isi form dari screenshot ===================== */
+
+    const MAKS_GAMBAR_ASLI = 5 * 1024 * 1024; // gambar yang nggak bisa dikecilin di browser: maks 5 MB
+    let lagiBacaSs = false;
+    let bacaIdSs = ''; // id hasil baca screenshot terakhir, ikut dikirim pas Simpan (buat Log Baca Reksadana)
+
+    function statusSs(teks, jenis) {
+      const p = $('rdSsStatus');
+      p.textContent = teks || '';
+      p.classList.toggle('sukses', jenis === 'sukses');
+      p.classList.toggle('gagal', jenis === 'gagal');
+      p.classList.toggle('awas', jenis === 'awas');
+    }
+
+    function resetScreenshot() {
+      bacaIdSs = '';
+      statusSs('');
+      $('rdSsTeks').hidden = true;
+      $('rdSsTeks').querySelector('pre').textContent = '';
+      $('rdSs').classList.remove('seret');
+    }
+
+    /** Kecilin gambar (sisi terpanjang maks 2000px biar tulisannya tetap kebaca), jadi JPEG base64. */
+    function kecilkanGambar(file) {
+      return new Promise(function (resolve, reject) {
+        if (!window.URL || !URL.createObjectURL) return reject(new Error('nggak didukung'));
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = function () {
+          URL.revokeObjectURL(url);
+          const skala = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.naturalWidth * skala));
+          c.height = Math.max(1, Math.round(img.naturalHeight * skala));
+          const ctx = c.getContext('2d');
+          if (!ctx) return reject(new Error('nggak didukung'));
+          ctx.fillStyle = '#fff'; // PNG transparan jadi latar putih
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.9).split(',')[1]);
+        };
+        img.onerror = function () {
+          URL.revokeObjectURL(url);
+          reject(new Error('gambar nggak bisa dibuka'));
+        };
+        img.src = url;
+      });
+    }
+
+    async function prosesScreenshot(file) {
+      if (!file || lagiBacaSs || !state.terpilih) return;
+      const tipe = String(file.type || '').toLowerCase();
+      if (tipe.indexOf('image/') !== 0) return statusSs('Pakai gambar screenshot (JPG/PNG) ya.', 'gagal');
+      lagiBacaSs = true;
+      $('rdSsBtn').disabled = true;
+      $('rdSsTeks').hidden = true;
+      statusSs('Membaca screenshot…');
+      try {
+        let kirim;
+        try {
+          kirim = { nama: file.name || 'screenshot', tipe: 'image/jpeg', data: await kecilkanGambar(file) };
+        } catch (e) {
+          // Nggak bisa dikecilin di browser ini: kirim aslinya kalau formatnya didukung & nggak kegedean
+          if (file.size > MAKS_GAMBAR_ASLI || ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].indexOf(tipe) < 0) {
+            throw new Error('Gambar ini nggak bisa dibaca. Pakai screenshot JPG/PNG ya.');
+          }
+          kirim = { nama: file.name || 'screenshot', tipe: tipe, data: await bacaBase64(file) };
+        }
+        const res = await App.panggil('bacaScreenshotReksadana', App.token(), state.terpilih.portfolioId, kirim);
+        if (!res.ok) return statusSs(res.pesan, 'gagal');
+        isiDariScreenshot(res);
+      } catch (err) {
+        if (sesiHabis(err)) { tutupLapisan(); return App.keluar(); }
+        statusSs(err.message, 'gagal');
+      } finally {
+        lagiBacaSs = false;
+        $('rdSsBtn').disabled = false;
+        $('rdSsFile').value = '';
+      }
+    }
+
+    /** Isi form dari hasil baca. Nggak langsung disimpen: user cek dulu. */
+    function isiDariScreenshot(res) {
+      bacaIdSs = res.bacaId || '';
+      // Master terbaru dari server (kalau yang di halaman ketinggalan / belum kemuat)
+      if (res.master) {
+        state.master = res.master;
+        state.masterSiap = true;
+      }
+      isiPilihanForm();
+
+      const kebaca = [];
+      if (res.jenisTransaksi) {
+        $('rdJenisTrx').value = res.jenisTransaksi;
+        if ($('rdJenisTrx').value === res.jenisTransaksi) kebaca.push(res.jenisTransaksi);
+      }
+      if (res.produkReksadana) {
+        $('rdJenisRd').value = '';
+        isiPilihanProduk();
+        $('rdProduk').value = res.produkReksadana;
+        if (res.jenisReksadana) $('rdJenisRd').value = res.jenisReksadana;
+        kebaca.push(res.produkReksadana);
+      } else if (res.produkTeks || res.jenisReksadana) {
+        // Screenshot nyebut produk yang belum ada di master → pilihan produk lama dikosongin biar nggak salah simpan
+        $('rdJenisRd').value = res.jenisReksadana || '';
+        if (res.produkTeks) $('rdProduk').value = '';
+        isiPilihanProduk();
+      }
+      if (res.tanggal) {
+        $('rdTanggal').value = res.tanggal;
+        $('rdTahun').value = res.tanggal.slice(0, 4);
+        kebaca.push(tanggalPendek(res.tanggal));
+      }
+      if (res.jumlahUang) {
+        $('rdUang').value = formatAngka.format(res.jumlahUang);
+        kebaca.push(rp(res.jumlahUang));
+      }
+      if (res.nav) $('rdNav').value = unit(res.nav);
+      if (res.jumlahUnit) $('rdUnit').value = unit(res.jumlahUnit);
+      if (res.jumlahUnit && res.nav) kebaca.push(unit(res.jumlahUnit) + ' unit × NAV ' + unit(res.nav));
+      infoProduk();
+      hitung();
+
+      $('rdSsTeks').querySelector('pre').textContent = res.teks || '';
+      $('rdSsTeks').hidden = !res.teks;
+
+      if (!kebaca.length) return statusSs('Data transaksi nggak ketemu di gambar ini. Pakai screenshot halaman detail pembelian / penjualan ya.', 'gagal');
+
+      const kurang = [];
+      if (!$('rdJenisTrx').value) kurang.push('jenis transaksi');
+      if (!$('rdProduk').value) kurang.push('produk');
+      if (!res.jumlahUang) kurang.push('jumlah uang');
+      if (!res.nav) kurang.push('NAV');
+      const kalimat = ['Kebaca: ' + kebaca.join(' · ') + '.'];
+      if (res.cocok) kalimat.push('Unit × NAV cocok sama jumlah uang ✓.');
+      if (res.navDihitung) kalimat.push('NAV nggak ada di screenshot, jadi dihitung dari jumlah ÷ unit.');
+      if (res.keuntunganAplikasi !== null && res.keuntunganAplikasi !== undefined) {
+        kalimat.push('Keuntungan di aplikasi: ' + (res.keuntunganAplikasi >= 0 ? '+' : '−') + rp(Math.abs(res.keuntunganAplikasi)) +
+          ' (Catet Duit ngitung sendiri pakai modal rata-rata, hasilnya bisa beda).');
+      }
+      (res.catatan || []).forEach(function (c) { kalimat.push(c); });
+      if (kurang.length) kalimat.push('Isi manual: ' + kurang.join(', ') + '.');
+      kalimat.push('Cek dulu, terus Simpan.');
+      const aman = !kurang.length && !(res.catatan || []).length;
+      statusSs(kalimat.join(' '), aman ? 'sukses' : 'awas');
+
+      // Fokus ke isian pertama yang masih kosong
+      const kosong = ['rdJenisTrx', 'rdProduk', 'rdUang', 'rdNav'].find(function (id) { return !$(id).value.trim(); });
+      if (kosong) $(kosong).focus();
+    }
+
+    $('rdSsBtn').addEventListener('click', function () { $('rdSsFile').click(); });
+    $('rdSsFile').addEventListener('change', function (e) { prosesScreenshot(e.target.files[0]); });
+
+    // Seret gambar ke modal Tambah record
+    function adaFile(e) {
+      return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0;
+    }
+    modalTrx.addEventListener('dragover', function (e) {
+      if (!adaFile(e)) return;
+      e.preventDefault();
+      $('rdSs').classList.add('seret');
+    });
+    modalTrx.addEventListener('dragleave', function (e) {
+      if (!modalTrx.contains(e.relatedTarget)) $('rdSs').classList.remove('seret');
+    });
+    modalTrx.addEventListener('drop', function (e) {
+      if (!adaFile(e)) return;
+      e.preventDefault();
+      $('rdSs').classList.remove('seret');
+      const file = Array.prototype.find.call(e.dataTransfer.files, function (f) { return /^image\//i.test(f.type); });
+      if (file) prosesScreenshot(file);
+      else statusSs('Yang diseret bukan gambar. Pakai screenshot JPG/PNG ya.', 'gagal');
+    });
+
+    // Tempel screenshot (Ctrl+V) pas modal Tambah record kebuka. Teks biasa tetap ketempel normal di kolomnya.
+    document.addEventListener('paste', function (e) {
+      if (modalAktif !== modalTrx || !e.clipboardData) return;
+      const item = Array.prototype.find.call(e.clipboardData.items || [], function (it) { return it.kind === 'file' && /^image\//i.test(it.type); });
+      if (!item) return;
+      e.preventDefault();
+      prosesScreenshot(item.getAsFile());
+    });
+
+    /* ===================== Modal upload banyak transaksi ===================== */
+
+    // Kolom template = isian modal Tambah record. Portfolio = yang lagi dibuka. Tahun, keuntungan, user otomatis.
+    const KOLOM_TEMPLATE = ['tanggal', 'jenis transaksi', 'jenis reksadana', 'produk reksadana', 'jumlah uang', 'nav', 'jumlah unit'];
+    const MAKS_FILE = 5 * 1024 * 1024;
+    let fileDipilih = null;
+    let hasilUpload = null;
+
+    function lebarKolom() {
+      const G = ExcelMini.GAYA;
+      return [
+        { lebar: 14, gaya: G.tanggal }, { lebar: 16 }, { lebar: 16 }, { lebar: 34 },
+        { lebar: 16, gaya: G.rupiah }, { lebar: 14, gaya: G.desimal }, { lebar: 14, gaya: G.desimal },
+      ];
+    }
+
+    function uploadPesan(teks, netral) {
+      $('rdUploadPesan').textContent = teks || '';
+      $('rdUploadPesan').classList.toggle('netral', !!netral);
+    }
+
+    function cekTombolUpload() {
+      const peringatan = cekMaster();
+      $('rdUploadPeringatan').textContent = peringatan;
+      $('rdKirimUpload').disabled = !fileDipilih || !!peringatan;
+    }
+
+    function bukaUpload() {
+      fileDipilih = null;
+      hasilUpload = null;
+      $('rdFile').value = '';
+      $('rdNamaFile').textContent = '';
+      kosongkan($('rdHasil'));
+      uploadPesan('');
+      $('rdUploadBatal').textContent = 'Batal';
+      $('rdUploadPortfolio').textContent = state.terpilih.portfolio;
+      cekTombolUpload();
+      bukaLapisan(modalUpload, $('rdUpload'), $('rdTemplate'));
+    }
+
+    function unduh(blob, nama) {
+      try {
+        ExcelMini.unduh(blob, nama);
+      } catch (err) {
+        uploadPesan('File gagal di-download: ' + err.message);
+      }
+    }
+
+    /** Template: sheet "Transaksi" (yang diisi) + sheet "Daftar" (pilihan dari master + petunjuk) */
+    function downloadTemplate() {
+      const G = ExcelMini.GAYA;
+      const m = state.master;
+      const pilihan = [];
+      if (m.jenisTransaksi.length) pilihan.push({ sqref: 'B2:B1001', formula: 'Daftar!$A$2:$A$' + (m.jenisTransaksi.length + 1), pesan: 'Pilih jenis transaksi dari daftar (sheet Daftar).' });
+      if (m.jenisReksadana.length) pilihan.push({ sqref: 'C2:C1001', formula: 'Daftar!$C$2:$C$' + (m.jenisReksadana.length + 1), pesan: 'Pilih jenis reksadana dari daftar (sheet Daftar).' });
+      if (m.produk.length) pilihan.push({ sqref: 'D2:D1001', formula: 'Daftar!$E$2:$E$' + (m.produk.length + 1), pesan: 'Produk harus ada di Master Product Reksadana (sheet Daftar).' });
+
+      const petunjuk = [
+        'Isi transaksi di sheet "Transaksi", satu baris satu transaksi.',
+        'Semua baris masuk ke portfolio "' + state.terpilih.portfolio + '".',
+        'jenis transaksi & produk reksadana pilih dari daftar di sheet ini.',
+        'jenis reksadana boleh kosong (ikut produknya).',
+        'Tanggal: 17/12/2026 atau 2026-12-17.',
+        'NAV & jumlah unit boleh desimal, mis. 1.234,5678.',
+        'jumlah unit boleh kosong = jumlah uang ÷ NAV.',
+        'Jangan ubah nama kolom di baris pertama.',
+      ];
+      const judul = function (teks) { return { v: teks, s: G.judul }; };
+      const daftar = [[judul('jenis transaksi'), '', judul('jenis reksadana'), '', judul('produk reksadana'), judul('jenis'), '', judul('petunjuk')]];
+      const banyak = Math.max(m.jenisTransaksi.length, m.jenisReksadana.length, m.produk.length, petunjuk.length);
+      for (let i = 0; i < banyak; i++) {
+        daftar.push([
+          m.jenisTransaksi[i] ? m.jenisTransaksi[i].jenis : '', '',
+          m.jenisReksadana[i] ? m.jenisReksadana[i].jenisReksadana : '', '',
+          m.produk[i] ? m.produk[i].produkReksadana : '', m.produk[i] ? m.produk[i].jenisReksadana : '', '',
+          petunjuk[i] || '',
+        ]);
+      }
+
+      const kepala = [];
+      for (let i = 0; i < KOLOM_TEMPLATE.length; i++) kepala.push(judul(KOLOM_TEMPLATE[i]));
+      unduh(ExcelMini.bikinXlsx([
+        { nama: 'Transaksi', beku: true, kolom: lebarKolom(), pilihan: pilihan, baris: [kepala] },
+        { nama: 'Daftar', beku: true, kolom: [{ lebar: 18 }, { lebar: 3 }, { lebar: 18 }, { lebar: 3 }, { lebar: 36 }, { lebar: 16 }, { lebar: 3 }, { lebar: 60 }], baris: daftar },
+      ]), 'template transaksi reksadana.xlsx');
+    }
+
+    /** File hasil: semua baris dari file + status Berhasil / Gagal + alasannya. Bisa langsung dipakai upload ulang. */
+    function downloadHasil() {
+      if (!hasilUpload) return;
+      const G = ExcelMini.GAYA;
+      const kepala = [];
+      const namaKolom = KOLOM_TEMPLATE.concat(['status', 'keterangan', 'baris di file']);
+      for (let i = 0; i < namaKolom.length; i++) kepala.push({ v: namaKolom[i], s: G.judul });
+
+      const baris = [kepala];
+      for (let i = 0; i < hasilUpload.hasil.length; i++) {
+        const h = hasilUpload.hasil[i];
+        baris.push([
+          /^\d{4}-\d{2}-\d{2}$/.test(h.tanggal) ? { tgl: h.tanggal } : h.tanggal,
+          h.jenisTransaksi, h.jenisReksadana, h.produkReksadana,
+          typeof h.jumlahUang === 'number' ? { v: h.jumlahUang, s: G.rupiah } : h.jumlahUang,
+          typeof h.nav === 'number' ? { v: h.nav, s: G.desimal } : h.nav,
+          typeof h.jumlahUnit === 'number' ? (h.jumlahUnit ? { v: h.jumlahUnit, s: G.desimal } : '') : h.jumlahUnit,
+          { v: h.status, s: h.status === 'Berhasil' ? G.berhasil : G.gagal },
+          h.keterangan,
+          h.baris,
+        ]);
+      }
+      const d = new Date();
+      const cap = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') +
+        ' ' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0');
+      unduh(ExcelMini.bikinXlsx([{
+        nama: 'Hasil', beku: true, baris: baris,
+        kolom: lebarKolom().concat([{ lebar: 12 }, { lebar: 60 }, { lebar: 12 }]),
+      }]), 'hasil upload reksadana ' + cap + '.xlsx');
+    }
+
+    function tampilHasil(res) {
+      const wadah = $('rdHasil');
+      kosongkan(wadah);
+      let kelas = 'campur';
+      if (!res.gagal) kelas = 'siap';
+      if (!res.berhasil) kelas = 'salah';
+      wadah.appendChild(el('p', 'rd-hasil-ringkas ' + kelas, res.pesan));
+
+      const gagal = [];
+      for (let i = 0; i < res.hasil.length; i++) {
+        if (res.hasil[i].status === 'Gagal') gagal.push(res.hasil[i]);
+      }
+      if (gagal.length) {
+        const ul = el('ul', 'rd-salah');
+        for (let i = 0; i < gagal.length && i < 20; i++) ul.appendChild(el('li', '', 'Baris ' + gagal[i].baris + ': ' + gagal[i].keterangan));
+        if (gagal.length > 20) ul.appendChild(el('li', '', '… dan ' + (gagal.length - 20) + ' baris gagal lagi (lihat file hasil)'));
+        wadah.appendChild(ul);
+      }
+      const tombol = el('button', 'sekunder', '⬇ Download file hasil (.xlsx)');
+      tombol.type = 'button';
+      tombol.id = 'rdUnduhHasil';
+      tombol.addEventListener('click', downloadHasil);
+      wadah.appendChild(tombol);
+      if (gagal.length) {
+        wadah.appendChild(el('p', 'rd-hasil-catatan',
+          'File hasil bisa langsung dipakai upload ulang: hapus baris yang "Berhasil", benerin yang "Gagal", terus upload file itu lagi.'));
+      }
+    }
+
+    /** File → base64 (tanpa awalan "data:...;base64,") */
+    function bacaBase64(file) {
+      return new Promise(function (resolve, reject) {
+        const r = new FileReader();
+        r.onload = function () { resolve(String(r.result).split(',')[1] || ''); };
+        r.onerror = function () { reject(new Error('File-nya nggak bisa dibaca.')); };
+        r.readAsDataURL(file);
+      });
+    }
+
+    function pilihFile(file) {
+      fileDipilih = null;
+      kosongkan($('rdHasil'));
+      uploadPesan('');
+      if (file) {
+        $('rdNamaFile').textContent = file.name;
+        if (!/\.(xlsx|xls)$/i.test(file.name)) uploadPesan('File-nya harus Excel (.xlsx). Pakai file template ya.');
+        else if (file.size > MAKS_FILE) uploadPesan('File kegedean (maks 5 MB).');
+        else fileDipilih = file;
+      }
+      cekTombolUpload();
+    }
+
+    async function kirimUpload() {
+      if (!fileDipilih) return;
+      const tombol = $('rdKirimUpload');
+      tombol.disabled = true;
+      tombol.textContent = 'Mengupload…';
+      $('rdPilihFile').disabled = true;
+      uploadPesan('Lagi dibaca & disimpen, bisa beberapa detik…', true);
+      try {
+        const data = await bacaBase64(fileDipilih);
+        const res = await App.panggil('uploadReksadanaTransaksi', App.token(), state.terpilih.portfolioId,
+          { nama: fileDipilih.name, tipe: fileDipilih.type, data: data });
+        if (!res.ok) {
+          uploadPesan(res.pesan);
+          tombol.disabled = false; // file yang sama boleh dicoba lagi
+          return;
+        }
+        uploadPesan('');
+        hasilUpload = res;
+        tampilHasil(res);
+        // File udah diproses: harus pilih file baru dulu kalau mau upload lagi (biar nggak kesimpen dobel)
+        fileDipilih = null;
+        $('rdFile').value = '';
+        $('rdUploadBatal').textContent = 'Tutup';
+        if (res.berhasil) {
+          pesan(res.pesan, true);
+          muatIsi();
+        }
+      } catch (err) {
+        if (sesiHabis(err)) { tutupLapisan(); return App.keluar(); }
+        uploadPesan(err.message);
+        tombol.disabled = !fileDipilih;
+      } finally {
+        tombol.textContent = 'Upload & simpan';
+        $('rdPilihFile').disabled = false;
+      }
+    }
+
+    $('rdUpload').addEventListener('click', bukaUpload);
+    $('rdTemplate').addEventListener('click', downloadTemplate);
+    $('rdPilihFile').addEventListener('click', function () { $('rdFile').click(); });
+    $('rdFile').addEventListener('change', function (e) { pilihFile(e.target.files[0]); });
+    $('rdKirimUpload').addEventListener('click', kirimUpload);
+
+    /* ===================== Halaman dibuka / logout ===================== */
+
+    document.addEventListener('halaman:reksadanatransaksi', function () {
+      if (!state.masterSiap) muatMaster();
+      // Portfolio udah dipilih sebelumnya → langsung ke isinya. Belum → pilih portfolio dulu.
+      if (state.terpilih) muatIsi();
+      else muatPortfolio();
+    });
+
+    // Logout → tutup modal & bersihin biar user berikutnya nggak lihat data sebelumnya.
+    document.addEventListener('layar:login', function () {
+      tutupLapisan();
+      state.portfolio = [];
+      state.terpilih = null;
+      state.daftar = [];
+      state.ringkasan = [];
+      state.master = { jenisTransaksi: [], jenisReksadana: [], produk: [], galat: [] };
+      state.masterSiap = false;
+      state.nomorMinta++;
+      kosongkan($('rdDaftarPortfolio'));
+      kosongkan($('rdDaftar'));
+      kosongkan($('rdRingkasan'));
+      kosongkan($('rdChip'));
+      pesan('');
+      pesanPilih('');
+      tampilLangkah(1);
+    });
+  })();
+</script>

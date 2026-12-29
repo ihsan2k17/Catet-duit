@@ -1,0 +1,43 @@
+<script>
+  (() => {
+    const form = document.getElementById('formLogin');
+    const email = document.getElementById('loginEmail');
+    const password = document.getElementById('loginPassword');
+    const btn = document.getElementById('btnLogin');
+    const pesan = document.getElementById('loginPesan');
+
+    // Tiap balik ke layar login: kosongin password, tampilin pesan kiriman (mis. dari register).
+    document.addEventListener('layar:login', (e) => {
+      const d = e.detail || {};
+      password.value = '';
+      if (d.email) email.value = d.email;
+      pesan.textContent = d.pesan || '';
+      pesan.classList.toggle('sukses', !!d.sukses);
+    });
+
+    // Link "Daftar" cuma muncul kalau Register:Buka = TRUE di sheet settings.
+    document.getElementById('linkDaftarWrap').hidden = !PUBLIK.registerBuka;
+    document.getElementById('linkDaftar').addEventListener('click', (e) => {
+      e.preventDefault();
+      App.layar('register');
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      btn.disabled = true;
+      btn.textContent = 'Memeriksa…';
+      pesan.textContent = '';
+      pesan.classList.remove('sukses');
+      try {
+        const res = await App.panggil('login', email.value, password.value);
+        if (res.ok) await App.masuk(res.token, res.user);
+        else pesan.textContent = res.pesan;
+      } catch (err) {
+        pesan.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Masuk';
+      }
+    });
+  })();
+</script>

@@ -1,0 +1,552 @@
+<script>
+  (() => {
+    const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
+      'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    const formatRp = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
+    const rp = (n) => formatRp.format(n);
+    const $ = (id) => document.getElementById(id);
+
+    // mode (harian / bulanan / tahunan) dipakai bareng sama ringkasan transaksi, saham & reksadana.
+    // periode = periode ringkasan transaksi; saham.periode & reksadana.periode jalan sendiri-sendiri.
+    const state = {
+      mode: 'harian',
+      periode: null,
+      sekarang: null,
+      nomorMinta: 0,
+      saham: { periode: null, nomorMinta: 0 },
+      reksadana: { periode: null, nomorMinta: 0, perProduk: [] }, // perProduk: buat popup isi portfolio
+    };
+
+    /* ---------- Periode: '2026-12-10' | '2026-12' | '2026' ---------- */
+
+    function pecah(p) {
+      const [y, m, d] = p.split('-').map(Number);
+      return { y, m: m || 1, d: d || 1 };
+    }
+
+    function label(mode, p) {
+      const { y, m, d } = pecah(p);
+      if (mode === 'harian') {
+        const hari = HARI[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+        return hari + ', ' + d + ' ' + BULAN[m - 1] + ' ' + y;
+      }
+      if (mode === 'bulanan') return BULAN[m - 1] + ' ' + y;
+      return String(y);
+    }
+
+    function labelPendek(p) {
+      const { y, m, d } = pecah(p);
+      if (p.length === 10) {
+        const hari = HARI[new Date(Date.UTC(y, m - 1, d)).getUTCDay()].slice(0, 3);
+        return hari + ', ' + d + ' ' + BULAN[m - 1].slice(0, 3);
+      }
+      return BULAN[m - 1];
+    }
+
+    function geser(mode, p, arah) {
+      const { y, m, d } = pecah(p);
+      if (mode === 'harian') return new Date(Date.UTC(y, m - 1, d + arah)).toISOString().slice(0, 10);
+      if (mode === 'bulanan') return new Date(Date.UTC(y, m - 1 + arah, 1)).toISOString().slice(0, 7);
+      return String(y + arah);
+    }
+
+    /** Pas ganti tab, periode p ikut nyesuaiin (mis. 10 Des 2026 → Desember 2026 → 2026). */
+    function periodeUntukMode(p, baru) {
+      const kini = state.sekarang;
+      if (!p || !kini) return null;
+      if (baru === 'tahunan') return p.slice(0, 4);
+      if (baru === 'bulanan') {
+        if (p.length >= 7) return p.slice(0, 7);
+        return kini.bulanan.indexOf(p) === 0 ? kini.bulanan : p + '-01';
+      }
+      if (p.length === 10) return p;
+      return kini.harian.indexOf(p) === 0 ? kini.harian : (p.length === 7 ? p + '-01' : p + '-01-01');
+    }
+
+    /* ---------- Ambil data ---------- */
+
+    /** Ringkasan transaksi (atas). */
+    async function muatTransaksi() {
+      const nomor = ++state.nomorMinta;
+      tandaiTab();
+      if (state.periode) $('dashLabel').textContent = label(state.mode, state.periode);
+      $('dashStatus').textContent = 'Memuat…';
+      try {
+        const res = await App.panggil('ambilDashboard', App.token(), state.mode, state.periode);
+        if (nomor !== state.nomorMinta) return; // udah ada permintaan yang lebih baru
+        state.periode = res.periode;
+        state.sekarang = res.sekarang;
+        render(res);
+        $('dashStatus').textContent = '';
+      } catch (err) {
+        if (nomor !== state.nomorMinta) return;
+        if (/Sesi habis|nonaktif/.test(err.message)) return App.keluar();
+        $('dashStatus').textContent = err.message;
+      }
+    }
+
+    /** Ringkasan saham (bawah). Error di sini nggak ganggu ringkasan transaksi. */
+    async function muatSaham() {
+      const saham = state.saham;
+      const nomor = ++saham.nomorMinta;
+      if (saham.periode) $('sahamLabel').textContent = label(state.mode, saham.periode);
+      $('sahamStatus').textContent = 'Memuat…';
+      try {
+        const res = await App.panggil('AmbilDashboardSaham', App.token(), state.mode, saham.periode);
+        if (nomor !== saham.nomorMinta) return;
+        saham.periode = res.periode;
+        state.sekarang = res.sekarang;
+        // Ringkasan saham cuma muncul kalau user punya riwayat transaksi saham
+        $('dashSaham').hidden = !res.adaRiwayat;
+        if (res.adaRiwayat) renderSaham(res);
+        $('sahamStatus').textContent = '';
+      } catch (err) {
+        if (nomor !== saham.nomorMinta) return;
+        if (/Sesi habis|nonaktif/.test(err.message)) return App.keluar();
+        $('dashSaham').hidden = false; // biar pesan error-nya kelihatan
+        $('sahamStatus').textContent = err.message;
+      }
+    }
+
+    /** Ringkasan reksadana (paling bawah). Error di sini nggak ganggu ringkasan lain. */
+    async function muatReksadana() {
+      const reksadana = state.reksadana;
+      const nomor = ++reksadana.nomorMinta;
+      if (reksadana.periode) $('reksadanaLabel').textContent = label(state.mode, reksadana.periode);
+      $('reksadanaStatus').textContent = 'Memuat…';
+      try {
+        const res = await App.panggil('ambilDashboardReksadana', App.token(), state.mode, reksadana.periode);
+        if (nomor !== reksadana.nomorMinta) return;
+        reksadana.periode = res.periode;
+        state.sekarang = res.sekarang;
+        // Ringkasan reksadana cuma muncul kalau user punya riwayat transaksi reksadana
+        $('dashReksadana').hidden = !res.adaRiwayat;
+        if (res.adaRiwayat) renderReksadana(res);
+        $('reksadanaStatus').textContent = '';
+      } catch (err) {
+        if (nomor !== reksadana.nomorMinta) return;
+        if (/Sesi habis|nonaktif/.test(err.message)) return App.keluar();
+        $('dashReksadana').hidden = false; // biar pesan error-nya kelihatan
+        $('reksadanaStatus').textContent = err.message;
+      }
+    }
+
+    /**
+     * Ganti mode (Harian/Bulanan/Tahunan): semua ringkasan ikut, periodenya nyesuaiin sendiri-sendiri.
+     * periodeTransaksi / periodeReksadana boleh kosong (dipakai pas klik baris rekap di log).
+     */
+    function gantiMode(baru, periodeTransaksi, periodeReksadana) {
+      state.periode = periodeTransaksi || periodeUntukMode(state.periode, baru);
+      state.saham.periode = periodeUntukMode(state.saham.periode, baru);
+      state.reksadana.periode = periodeReksadana || periodeUntukMode(state.reksadana.periode, baru);
+      state.mode = baru;
+      muatTransaksi();
+      muatSaham();
+      muatReksadana();
+    }
+
+    /** Ringkasan transaksi pindah periode (tombol ‹ › atas, atau klik baris log). */
+    function buka(mode, periode) {
+      if (mode !== state.mode) return gantiMode(mode, periode);
+      state.periode = periode;
+      muatTransaksi();
+    }
+
+    /** Ringkasan reksadana pindah periode (klik baris rekap di log reksadana). */
+    function bukaReksadana(mode, periode) {
+      if (mode !== state.mode) return gantiMode(mode, null, periode);
+      state.reksadana.periode = periode;
+      muatReksadana();
+    }
+
+    /* ---------- Tampilan ---------- */
+
+    // Cuma tombol mode di dashboard (class .segmen juga dipakai halaman lain)
+    const tombolMode = document.querySelectorAll('.dash .segmen button');
+
+    function tandaiTab() {
+      tombolMode.forEach((b) => {
+        const aktif = b.dataset.mode === state.mode;
+        b.classList.toggle('aktif', aktif);
+        b.setAttribute('aria-selected', aktif);
+      });
+    }
+
+    function render(res) {
+      $('dashLabel').textContent = label(res.mode, res.periode);
+      $('dashNext').disabled = res.periode >= res.sekarang[res.mode];
+
+      const sisa = res.totalMasuk - res.totalKeluar;
+      $('kpiKeluar').textContent = rp(res.totalKeluar);
+      $('kpiMasuk').textContent = rp(res.totalMasuk);
+      $('kpiSisa').textContent = (sisa > 0 ? '+' : sisa < 0 ? '−' : '') + rp(Math.abs(sisa));
+
+      renderKategori(res);
+      renderLog(res);
+    }
+
+    function renderSaham(res) {
+      $('sahamLabel').textContent = label(res.mode, res.periode);
+      $('sahamNext').disabled = res.periode >= res.sekarang[res.mode];
+      $('sahamPenjualan').textContent = rp(res.totalPenjualan);
+      $('sahamPembelian').textContent = rp(res.totalPembelian);
+      $('sahamJumlahTransaksi').textContent = res.jumlahTransaksi;
+
+      renderPerKodeSaham(res);
+    }
+
+    function renderReksadana(res) {
+      $('reksadanaLabel').textContent = label(res.mode, res.periode);
+      $('reksadanaNext').disabled = res.periode >= res.sekarang[res.mode];
+      $('reksadanaPenjualan').textContent = rp(res.totalPenjualan);
+      $('reksadanaPembelian').textContent = rp(res.totalPembelian);
+      $('reksadanaJumlahTransaksi').textContent = res.jumlahTransaksi;
+
+      renderLogReksadana(res);
+
+      // Card modal (semua waktu)
+      $('reksadanaModalKet').textContent = 'Total ' + rp(res.totalModal) +
+        ' masih ketanam di unit yang belum dijual (pakai rata-rata harga beli). Semua waktu, nggak ikut periode.';
+      state.reksadana.perProduk = res.perProduk; // disimpen, dipakai pas card portfolio diklik
+      renderCardModalReksadana('cardPerPortfolioReksadana', res.perPortfolio, bukaIsiPortfolio);
+      renderCardModalReksadana('cardPerJenisReksadana', res.perJenis, null);
+    }
+
+    function el(tag, kelas, teks) {
+      const e = document.createElement(tag);
+      if (kelas) e.className = kelas;
+      if (teks !== undefined) e.textContent = teks;
+      return e;
+    }
+
+    /** Satu baris batang: nama | batang | nilai. Kalau onClick ada, barisnya bisa diklik. */
+    function barisBatang(nama, nilai, maks, tooltip, onClick) {
+      const baris = el(onClick ? 'button' : 'div', 'batang');
+      if (onClick) {
+        baris.type = 'button';
+        baris.addEventListener('click', onClick);
+      }
+      baris.title = tooltip;
+      const isi = el('div', 'isi');
+      isi.style.width = maks > 0 ? Math.max(1, (nilai / maks) * 100) + '%' : '0';
+      const jalur = el('div');
+      jalur.appendChild(isi);
+      baris.append(el('span', 'nama', nama), jalur, el('span', 'nilai', rp(nilai)));
+      return baris;
+    }
+
+    function renderKategori(res) {
+      const wadah = $('dashKategori');
+      const total = res.totalKeluar;
+      $('dashKategoriSub').textContent = res.perKategori.length
+        ? res.perKategori.length + ' kategori'
+        : '';
+      if (!res.perKategori.length) {
+        wadah.replaceChildren(el('p', 'kosong', 'Belum ada pengeluaran di periode ini.'));
+        return;
+      }
+      const maks = res.perKategori[0].total;
+      wadah.replaceChildren(
+        ...res.perKategori.map((k) => {
+          const persen = Math.round((k.total / total) * 100);
+          return barisBatang(k.kategori, k.total, maks, k.kategori + ': ' + rp(k.total) + ' (' + persen + '% dari pengeluaran)');
+        })
+      );
+    }
+
+    function renderLog(res) {
+      const wadah = $('dashLog');
+      $('dashLogSub').textContent = res.jumlahTransaksi ? res.jumlahTransaksi + ' transaksi' : '';
+
+      if (res.mode === 'harian') {
+        $('dashLogJudul').textContent = 'Log transaksi';
+        if (!res.log.length) {
+          wadah.replaceChildren(el('p', 'kosong', 'Belum ada transaksi di hari ini.'));
+          return;
+        }
+        wadah.replaceChildren(
+          ...res.log.map((t) => {
+            const item = el('div', 'log-item');
+            const kiri = el('div', '', t.keterangan || t.kategori);
+            kiri.appendChild(el('small', '', [t.kategori, t.akun].filter(Boolean).join(' · ')));
+            const tanda = t.tipe === 'Pemasukan' ? '+' : '−';
+            item.append(kiri, el('span', 'nilai', tanda + rp(t.jumlah)));
+            item.title = t.tipe;
+            return item;
+          })
+        );
+        return;
+      }
+
+      const perHari = res.mode === 'bulanan';
+      $('dashLogJudul').textContent = perHari ? 'Pengeluaran per hari' : 'Pengeluaran per bulan';
+      if (!res.log.length) {
+        wadah.replaceChildren(el('p', 'kosong', 'Belum ada transaksi di periode ini.'));
+        return;
+      }
+      const maks = Math.max(...res.log.map((r) => r.keluar));
+      wadah.replaceChildren(
+        ...res.log.map((r) => {
+          const tooltip = label(perHari ? 'harian' : 'bulanan', r.periode) +
+            '\nPengeluaran: ' + rp(r.keluar) +
+            (r.masuk ? '\nPemasukan: ' + rp(r.masuk) : '') +
+            '\n' + r.jumlah + ' transaksi — klik buat rinciannya';
+          return barisBatang(labelPendek(r.periode), r.keluar, maks, tooltip,
+            () => buka(perHari ? 'harian' : 'bulanan', r.periode));
+        })
+      );
+    }
+
+    function renderPerKodeSaham(res) {
+      const wadah = $('cardPerKodeSaham');
+      wadah.innerHTML = ''; // hapus card lama dulu
+
+      if (res.perJenis.length === 0) {
+        wadah.appendChild(el('p', 'kosong', 'Belum ada kode saham.'));
+        return;
+      }
+      let jumlahCard = 0;
+      // res.perJenis itu daftar (array): 1 isi = 1 kode saham, jadi bikin 1 card per isi
+      for (let i = 0; i < res.perJenis.length; i++) {
+        const saham = res.perJenis[i];
+
+        if (saham.totalLot < 0) continue;
+
+        const card = el('div', 'kpi-item');
+        card.appendChild(el('span', '', saham.jenisSaham));
+        card.appendChild(el('b', '', saham.totalLot.toLocaleString('id-ID') + ' lot'));
+        wadah.appendChild(card);
+        jumlahCard++;
+      }
+
+      if (jumlahCard === 0) {
+        wadah.appendChild(el('p', 'kosong', 'Belum ada saham yang dipegang.'));
+      } else {
+        $('cardShareholdingTitle').textContent = 'Card Shareholding: ' + jumlahCard + '';
+      }
+    }
+    
+    /**
+     * Log reksadana.
+     * Harian: 1 baris = 1 transaksi. Bulanan / Tahunan: 1 baris = 1 hari / 1 bulan, bisa diklik buat rinciannya.
+     */
+    function renderLogReksadana(res) {
+      const wadah = $('reksadanaLog');
+      wadah.innerHTML = '';
+      $('reksadanaLogSub').textContent = res.jumlahTransaksi ? res.jumlahTransaksi + ' transaksi' : '';
+
+      if (res.mode === 'harian') {
+        $('reksadanaLogJudul').textContent = 'Log transaksi';
+        if (res.log.length === 0) {
+          wadah.appendChild(el('p', 'kosong', 'Belum ada transaksi reksadana di hari ini.'));
+          return;
+        }
+        for (let i = 0; i < res.log.length; i++) {
+          const t = res.log[i];
+          const item = el('div', 'log-item');
+
+          // Kiri: nama produk + keterangan kecil di bawahnya
+          const kiri = el('div', '', t.produkReksadana || t.jenisTransaksi);
+          const unit = t.jumlahUnit.toLocaleString('id-ID', { maximumFractionDigits: 4 }) + ' unit';
+          kiri.appendChild(el('small', '', t.jenisTransaksi + ' · ' + t.portfolio + ' · ' + unit));
+
+          item.appendChild(kiri);
+          item.appendChild(el('span', 'nilai', rp(t.jumlahUang)));
+          item.title = t.jenisTransaksi + (t.nav ? '\nNAV ' + t.nav.toLocaleString('id-ID') : '');
+          wadah.appendChild(item);
+        }
+        return;
+      }
+
+      const perHari = res.mode === 'bulanan';
+      $('reksadanaLogJudul').textContent = perHari ? 'Pembelian & penjualan per hari' : 'Pembelian & penjualan per bulan';
+      if (res.log.length === 0) {
+        wadah.appendChild(el('p', 'kosong', 'Belum ada transaksi reksadana di periode ini.'));
+        return;
+      }
+      for (let i = 0; i < res.log.length; i++) {
+        const r = res.log[i];
+        const item = el('button', 'log-item');
+        item.type = 'button';
+        item.title = 'Klik buat rinciannya';
+
+        // Kiri: tanggal / bulan + jumlah transaksi
+        const kiri = el('div', '', labelPendek(r.periode));
+        kiri.appendChild(el('small', '', r.jumlah + ' transaksi'));
+
+        // Kanan: total beli & jual (yang 0 nggak ditampilin)
+        const kanan = el('div', 'kanan');
+        if (r.pembelian > 0) kanan.appendChild(el('div', 'nilai', 'Beli ' + rp(r.pembelian)));
+        if (r.penjualan > 0) kanan.appendChild(el('div', 'nilai', 'Jual ' + rp(r.penjualan)));
+        if (r.pembelian === 0 && r.penjualan === 0) kanan.appendChild(el('div', 'nilai', '–'));
+
+        item.appendChild(kiri);
+        item.appendChild(kanan);
+        item.addEventListener('click', function () {
+          bukaReksadana(perHari ? 'harian' : 'bulanan', r.periode);
+        });
+        wadah.appendChild(item);
+      }
+    }
+
+    /**
+     * Card modal reksadana. 1 card = 1 portfolio / 1 jenis reksadana.
+     * daftar: [{ nama, modal, produk: [nama produk] }] dari server, udah urut modal terbesar.
+     * onKlik: fungsi yang dipanggil pas card diklik (null = card nggak bisa diklik).
+     */
+    function renderCardModalReksadana(idWadah, daftar, onKlik) {
+      const wadah = $(idWadah);
+      wadah.innerHTML = ''; // hapus card lama dulu
+
+      if (daftar.length === 0) {
+        wadah.appendChild(el('p', 'kosong', 'Semua unit udah dijual, nggak ada yang dipegang.'));
+        return;
+      }
+      for (let i = 0; i < daftar.length; i++) {
+        const x = daftar[i];
+        let card;
+        if (onKlik) {
+          // Card yang bisa diklik dibikin <button> biar bisa juga dibuka pakai keyboard (Tab + Enter)
+          card = el('button', 'kpi-item');
+          card.type = 'button';
+          card.addEventListener('click', function () {
+            onKlik(x, card);
+          });
+        } else {
+          card = el('div', 'kpi-item');
+        }
+        card.appendChild(el('span', '', x.nama));
+        card.appendChild(el('b', '', rp(x.modal)));
+        card.appendChild(el('small', '', x.produk.length + ' produk' + (onKlik ? ' · lihat isinya ›' : '')));
+        card.title = x.nama + '\n' + x.produk.join('\n'); // arahin mouse → kelihatan nama produknya
+        wadah.appendChild(card);
+      }
+    }
+
+    /* ---------- Popup isi portfolio ---------- */
+
+    // Pindahin popup ke <body>: <main> bikin position: fixed nempel ke dia, bukan ke layar.
+    const modalPortfolio = $('dashModalPortfolio');
+    document.body.appendChild(modalPortfolio);
+    let tombolAsalModal = null; // card yang diklik, biar fokus balik ke situ pas popup ditutup
+
+    /**
+     * Buka popup isi 1 portfolio. 1 card = 1 produk yang masih dipegang.
+     * portfolio: { nama, modal, produk } (isi card yang diklik), asal: elemen card-nya.
+     */
+    function bukaIsiPortfolio(portfolio, asal) {
+      // Ambil produk milik portfolio ini dari data terakhir (udah urut modal terbesar dari server)
+      const daftar = [];
+      const semua = state.reksadana.perProduk;
+      for (let i = 0; i < semua.length; i++) {
+        if (semua[i].portfolio === portfolio.nama) daftar.push(semua[i]);
+      }
+
+      $('dashModalJudul').textContent = portfolio.nama;
+      $('dashModalSub').textContent = 'Modal ' + rp(portfolio.modal) + ' · ' + daftar.length + ' produk';
+
+      const wadah = $('dashModalProduk');
+      wadah.innerHTML = '';
+      for (let i = 0; i < daftar.length; i++) {
+        const p = daftar[i];
+        const desimal = { maximumFractionDigits: 4 };
+        const card = el('div', 'kpi-item');
+        card.appendChild(el('span', '', p.produkReksadana));
+        card.appendChild(el('b', '', rp(p.modal)));
+        card.appendChild(el('small', '', p.jenisReksadana));
+        card.appendChild(el('small', '', p.unit.toLocaleString('id-ID', desimal) + ' unit'));
+        card.appendChild(el('small', '', 'Rata-rata beli Rp ' + p.hargaRataRata.toLocaleString('id-ID', desimal) + '/unit'));
+        if (p.keuntungan > 0) card.appendChild(el('small', '', 'Untung dari jual +' + rp(p.keuntungan)));
+        if (p.keuntungan < 0) card.appendChild(el('small', 'rugi', 'Rugi dari jual −' + rp(-p.keuntungan)));
+        card.appendChild(el('small', '', p.jumlahTransaksi + ' transaksi'));
+        wadah.appendChild(card);
+      }
+
+      tombolAsalModal = asal;
+      modalPortfolio.hidden = false;
+      document.documentElement.classList.add('dash-modal-buka');
+      document.querySelector('.app').inert = true; // isi di belakang popup nggak bisa diklik / difokus
+      modalPortfolio.querySelector('.dash-tutup').focus();
+    }
+
+    function tutupIsiPortfolio() {
+      if (modalPortfolio.hidden) return;
+      modalPortfolio.hidden = true;
+      document.documentElement.classList.remove('dash-modal-buka');
+      document.querySelector('.app').inert = false;
+      if (tombolAsalModal && document.body.contains(tombolAsalModal)) tombolAsalModal.focus();
+    }
+
+    // Tutup: klik ×, klik latar gelap, atau tekan Esc
+    const tombolTutup = modalPortfolio.querySelectorAll('[data-tutup]');
+    for (let i = 0; i < tombolTutup.length; i++) {
+      tombolTutup[i].addEventListener('click', tutupIsiPortfolio);
+    }
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') tutupIsiPortfolio();
+    });
+
+    /* ---------- Event ---------- */
+
+    // Harian / Bulanan / Tahunan: berlaku buat semua ringkasan
+    tombolMode.forEach((b) => {
+      b.addEventListener('click', () => {
+        if (b.dataset.mode !== state.mode) gantiMode(b.dataset.mode);
+      });
+    });
+
+    // ‹ › ringkasan transaksi
+    $('dashPrev').addEventListener('click', () => {
+      if (state.periode) buka(state.mode, geser(state.mode, state.periode, -1));
+    });
+    $('dashNext').addEventListener('click', () => {
+      if (state.periode) buka(state.mode, geser(state.mode, state.periode, 1));
+    });
+
+    // ‹ › ringkasan saham
+    $('sahamPrev').addEventListener('click', () => {
+      if (!state.saham.periode) return;
+      state.saham.periode = geser(state.mode, state.saham.periode, -1);
+      muatSaham();
+    });
+    $('sahamNext').addEventListener('click', () => {
+      if (!state.saham.periode) return;
+      state.saham.periode = geser(state.mode, state.saham.periode, 1);
+      muatSaham();
+    });
+
+    // ‹ › ringkasan reksadana
+    $('reksadanaPrev').addEventListener('click', () => {
+      if (!state.reksadana.periode) return;
+      state.reksadana.periode = geser(state.mode, state.reksadana.periode, -1);
+      muatReksadana();
+    });
+    $('reksadanaNext').addEventListener('click', () => {
+      if (!state.reksadana.periode) return;
+      state.reksadana.periode = geser(state.mode, state.reksadana.periode, 1);
+      muatReksadana();
+    });
+    
+    // Tiap halaman dashboard dibuka: tampilin user & muat ulang datanya.
+    document.addEventListener('halaman:dashboard', () => {
+      $('dashUser').textContent = 'Login sebagai ' + App.user.email;
+      muatTransaksi();
+      muatSaham();
+      muatReksadana();
+    });
+
+    // Logout → balik ke default (harian, hari ini) buat user berikutnya.
+    document.addEventListener('layar:login', () => {
+      state.mode = 'harian';
+      state.periode = null;
+      state.sekarang = null;
+      state.saham.periode = null;
+      state.reksadana.periode = null;
+      state.reksadana.perProduk = [];
+      tutupIsiPortfolio();
+      $('dashSaham').hidden = true;
+      $('dashReksadana').hidden = true;
+    });
+  })();
+</script>

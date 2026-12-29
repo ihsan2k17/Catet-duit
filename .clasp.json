@@ -1,0 +1,16 @@
+{
+  "scriptId": "1rfid1wkZGFa8-Vz0kYonotlEYpfV0kAfkv6BYymh7UAae3LO0X8e9ca0",
+  "rootDir": "src",
+  "scriptExtensions": [
+    ".js",
+    ".gs"
+  ],
+  "htmlExtensions": [
+    ".html"
+  ],
+  "jsonExtensions": [
+    ".json"
+  ],
+  "filePushOrder": [],
+  "skipSubdirectories": false
+}

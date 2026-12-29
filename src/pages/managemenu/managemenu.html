@@ -1,0 +1,135 @@
+<section class="mm" data-halaman="manageMenu" hidden>
+  <style>
+    .mm button { width: auto; margin: 0; }
+    .mm-kepala {
+      display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+      gap: 12px; margin-bottom: 16px;
+    }
+    .mm-kepala h1 { margin: 0; }
+    .mm-kepala .sub { margin: 2px 0 0; }
+    .mm-tambah { padding: 9px 16px; font-size: 14px; }
+    #mmPesan { min-height: 0; margin: 0 0 12px; }
+    #mmPesan:empty { display: none; }
+
+    /* ---------- Form tambah / ubah ---------- */
+    .mm-form { margin-bottom: 16px; }
+    .mm-form h2 { margin: 0; font-size: 16px; }
+    .mm-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+    .mm-form label small, .mm-judul small { font-weight: 400; color: var(--abu); }
+    .mm-form input:disabled, .mm-form select:disabled { color: var(--abu); background: #f4f6f9; }
+    .mm-judul { display: block; margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
+    .mm-fieldset { margin: 16px 0 0; padding: 0; border: 0; }
+    .mm-fieldset legend { padding: 0; margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+    .mm-pilihan { display: flex; flex-wrap: wrap; gap: 8px; }
+    .mm-cek {
+      display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 7px 12px;
+      font-size: 14px; font-weight: 500; border: 1px solid #dadce0; border-radius: 999px; cursor: pointer;
+    }
+    .mm-cek input { width: auto; margin: 0; accent-color: var(--biru); }
+    .mm-cek:has(input:checked) { color: var(--biru); background: #eef4fb; border-color: var(--biru); }
+    .mm-bantuan { margin: 6px 0 0; font-size: 12px; color: var(--abu); }
+    .mm-aksi-form { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+    .mm-aksi-form button { padding: 10px 18px; font-size: 14px; }
+
+    /* ---------- Daftar menu ---------- */
+    .mm-daftar { padding: 6px 0; }
+    .mm-item { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid #eef0f3; }
+    .mm-item:first-child { border-top: 0; }
+    .mm-item.anak { padding-left: 56px; background: #fbfcfd; }
+    .mm-item.mati .mm-utama { opacity: .5; }
+    .mm-utama { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; }
+    .mm-ikon {
+      flex: none; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px;
+      font-size: 17px; font-weight: 700; color: var(--biru); background: #f1f4f8; border-radius: 8px;
+    }
+    .mm-teks { min-width: 0; }
+    .mm-label { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+    .mm-kode { margin-left: 6px; font: 12px ui-monospace, Menlo, Consolas, monospace; color: var(--abu); }
+    .mm-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .mm-chip { padding: 1px 8px; font-size: 11px; font-weight: 600; color: var(--biru); background: #e1ecf7; border-radius: 999px; }
+    .mm-chip.semua { color: var(--abu); background: #eef0f3; }
+    .mm-chip.grup { color: #5b3fa8; background: #efe9fb; }
+    .mm-chip.mati { color: #5f6368; background: #e8eaed; }
+    .mm-chip.peringatan { color: #8a5300; background: #fef3e0; }
+    .mm-kanan { flex: none; display: flex; align-items: center; gap: 10px; }
+    .mm-ubah { padding: 6px 12px; font-size: 13px; color: var(--biru); background: #fff; border: 1px solid #cfdcea; }
+    .mm-ubah:hover { background: #f1f6fb; }
+
+    /* Switch aktif / nonaktif */
+    .mm .mm-switch {
+      position: relative; flex: none; width: 42px; height: 24px; padding: 0;
+      background: #c4cad3; border-radius: 999px; transition: background .15s;
+    }
+    .mm-switch::after {
+      content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+      background: #fff; border-radius: 50%; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform .15s;
+    }
+    .mm-switch[aria-checked="true"] { background: #137333; }
+    .mm-switch[aria-checked="true"]::after { transform: translateX(18px); }
+    .mm-switch:disabled { opacity: .6; cursor: wait; }
+    .mm-switch:focus-visible { outline: 2px solid var(--biru); outline-offset: 2px; }
+    .mm-kosong { padding: 24px 20px; font-size: 14px; color: var(--abu); }
+
+    @media (prefers-reduced-motion: reduce) {
+      .mm-switch, .mm-switch::after { transition: none; }
+    }
+    @container konten (max-width: 640px) {
+      .mm-form-grid { grid-template-columns: 1fr; }
+      .mm-item { padding: 12px 14px; }
+      .mm-item.anak { padding-left: 34px; }
+      .mm-kode { display: block; margin: 2px 0 0; }
+    }
+  </style>
+
+  <div class="mm-kepala">
+    <div>
+      <h1>Kelola Menu</h1>
+      <p class="sub">Tambah menu, atur urutan &amp; role yang boleh lihat, atau nonaktifin.</p>
+    </div>
+    <button type="button" class="mm-tambah" id="mmTambah">+ Tambah menu</button>
+  </div>
+
+  <p class="pesan" id="mmPesan" role="status"></p>
+
+  <form class="panel mm-form" id="mmForm" hidden novalidate>
+    <h2 id="mmFormJudul">Tambah menu</h2>
+    <div class="mm-form-grid">
+      <div>
+        <label for="mmKey">Key <small>(sama persis kayak data-halaman)</small></label>
+        <input id="mmKey" maxlength="40" autocomplete="off" spellcheck="false" placeholder="mis. laporan">
+      </div>
+      <div>
+        <label for="mmLabel">Label</label>
+        <input id="mmLabel" maxlength="60" placeholder="mis. Laporan">
+      </div>
+      <div>
+        <label for="mmIcon">Icon <small>(1 emoji)</small></label>
+        <input id="mmIcon" maxlength="16" placeholder="mis. 📊">
+      </div>
+      <div>
+        <label for="mmUrutan">Urutan <small>(kosong = paling bawah)</small></label>
+        <input id="mmUrutan" type="number" min="0" max="999" step="1" inputmode="numeric">
+      </div>
+      <div>
+        <label for="mmParent">Parent</label>
+        <select id="mmParent"></select>
+        <p class="mm-bantuan" id="mmParentBantuan"></p>
+      </div>
+      <div>
+        <span class="mm-judul">Status</span>
+        <label class="mm-cek"><input type="checkbox" id="mmAktif"> Aktif</label>
+      </div>
+    </div>
+    <fieldset class="mm-fieldset">
+      <legend>Role yang boleh lihat</legend>
+      <div class="mm-pilihan" id="mmRole"></div>
+      <p class="mm-bantuan">Nggak ada yang dicentang = semua role boleh lihat.</p>
+    </fieldset>
+    <div class="mm-aksi-form">
+      <button type="button" class="sekunder" id="mmBatal">Batal</button>
+      <button type="submit" id="mmSimpan">Simpan</button>
+    </div>
+  </form>
+
+  <div class="panel mm-daftar" id="mmDaftar"></div>
+</section>

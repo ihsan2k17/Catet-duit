@@ -1,0 +1,118 @@
+/* ==========================================================================
+   Kerangka app: layar login, sidebar, drawer HP, bottom bar
+   Dipakai app/App.tsx, app/Kerangka.tsx dan modules/auth.
+   ========================================================================== */
+/* ---------- Layar login / daftar / memuat ---------- */
+.layar-tengah {
+  min-height: 100vh; min-height: 100dvh;
+  display: flex; align-items: center; justify-content: center;
+  padding: calc(16px + var(--aman-atas)) 16px calc(16px + var(--aman-bawah));
+}
+.kartu-masuk { width: 100%; max-width: 400px; padding: 30px 26px 24px; }
+.kartu-masuk .tombol-utama { margin-top: 22px; }
+.link-bawah { margin-top: 18px; font-size: 14px; text-align: center; color: var(--abu); }
+.kartu-muat { display: flex; align-items: center; gap: 12px; padding: 20px 26px; color: var(--abu); }
+
+.brand, .brand-besar { display: inline-flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: -.01em; }
+.brand { font-size: 18px; }
+.brand-besar { font-size: 24px; color: var(--utama); }
+.brand-tanda {
+  flex: none; width: 28px; height: 28px; border-radius: 8px;
+  background:
+    linear-gradient(#fff, #fff) 7px 8px / 14px 3px no-repeat,
+    linear-gradient(#fff, #fff) 7px 13px / 10px 3px no-repeat,
+    linear-gradient(#fff, #fff) 7px 18px / 12px 3px no-repeat,
+    var(--utama);
+}
+.sidebar .brand-tanda {
+  background:
+    linear-gradient(var(--utama), var(--utama)) 7px 8px / 14px 3px no-repeat,
+    linear-gradient(var(--utama), var(--utama)) 7px 13px / 10px 3px no-repeat,
+    linear-gradient(var(--utama), var(--utama)) 7px 18px / 12px 3px no-repeat,
+    #fff;
+}
+
+/* ---------- Kerangka app ---------- */
+.sidebar {
+  position: fixed; top: 0; bottom: 0; left: 0; z-index: 40;
+  display: flex; flex-direction: column; width: var(--lebar-sidebar);
+  color: #fff; background: var(--utama);
+}
+.sidebar-kepala {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 64px; padding: var(--aman-atas) 10px 0 20px;
+}
+.sidebar-menu { flex: 1; overflow-y: auto; padding: 6px 12px 16px; overscroll-behavior: contain; }
+.sidebar-kosong { padding: 8px; font-size: 14px; opacity: .8; }
+.menu-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 42px; margin: 2px 0; padding: 0 12px;
+  font: inherit; font-size: 14.5px; font-weight: 500; text-align: left; text-decoration: none;
+  color: #d7e4f1; background: none; border: 0; border-radius: var(--radius-kecil); cursor: pointer;
+}
+.menu-item:hover { color: #fff; background: rgba(255, 255, 255, .1); }
+.menu-item:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.menu-item.aktif, .menu-grup.berisi-aktif > .menu-item[aria-current] { color: var(--utama); font-weight: 650; background: #fff; }
+.menu-ikon { flex: none; width: 22px; font-size: 17px; text-align: center; }
+.menu-teks { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-panah { display: flex; opacity: .7; transition: transform .15s; }
+.menu-grup.tutup .menu-panah { transform: rotate(-90deg); }
+.menu-grup.berisi-aktif > .menu-item { color: #fff; }
+.menu-sub .menu-item { min-height: 38px; padding-left: 46px; font-size: 14px; }
+.sidebar-kaki {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+  padding: 14px 20px calc(18px + var(--aman-bawah)); font-size: 13px;
+  border-top: 1px solid rgba(255, 255, 255, .14);
+}
+.sidebar-email { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
+
+.isi { margin-left: var(--lebar-sidebar); min-height: 100vh; }
+/* container "konten": halaman bisa ngatur layout dari lebar isi (bukan lebar layar) pakai @container konten */
+.konten { max-width: 1100px; margin: 0 auto; padding: 28px 32px 48px; container: konten / inline-size; }
+
+@media (max-width: 767px) {
+  .isi { margin-left: 0; }
+  .konten { padding: 16px 12px 28px; }
+  .ada-bottombar .konten { padding-bottom: calc(var(--tinggi-bottombar) + var(--aman-bawah) + 20px); }
+
+  .bar-atas {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 4px;
+    height: calc(var(--tinggi-bar) + var(--aman-atas)); padding: var(--aman-atas) 8px 0 4px;
+    color: #fff; background: var(--utama); box-shadow: 0 1px 0 rgba(0, 0, 0, .08);
+  }
+  .bar-judul { min-width: 0; font-size: 17px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Sidebar jadi drawer dari kiri */
+  .sidebar {
+    width: min(300px, 86vw); transform: translateX(-100%); visibility: hidden;
+    transition: transform .22s ease, visibility .22s;
+  }
+  .drawer-buka .sidebar { transform: none; visibility: visible; box-shadow: 0 0 28px rgba(0, 0, 0, .3); }
+  .tirai {
+    position: fixed; inset: 0; z-index: 35;
+    background: rgba(15, 23, 42, .45); opacity: 0; pointer-events: none; transition: opacity .22s;
+  }
+  .drawer-buka .tirai { opacity: 1; pointer-events: auto; }
+
+  /* Bottom bar: sub menu dari grup yang lagi aktif */
+  .bottombar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    display: flex; height: calc(var(--tinggi-bottombar) + var(--aman-bawah)); padding: 0 4px var(--aman-bawah);
+    background: var(--permukaan); border-top: 1px solid var(--garis); box-shadow: 0 -2px 12px rgba(16, 24, 40, .06);
+  }
+  .bottombar-item {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    font-size: 11.5px; font-weight: 600; color: var(--abu); text-decoration: none;
+  }
+  .bottombar-item .menu-ikon {
+    display: flex; align-items: center; justify-content: center;
+    width: 52px; height: 28px; font-size: 17px; border-radius: 999px;
+  }
+  .bottombar-item .menu-teks { max-width: 100%; padding: 0 4px; text-align: center; }
+  .bottombar-item.aktif { color: var(--utama); }
+  .bottombar-item.aktif .menu-ikon { background: var(--utama-muda); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .tirai, .menu-panah { transition: none; }
+}

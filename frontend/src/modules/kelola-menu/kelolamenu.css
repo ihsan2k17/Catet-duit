@@ -1,0 +1,30 @@
+/* ==========================================================================
+   Halaman Kelola Menu
+   Cuma dipakai modules/kelola-menu.
+   ========================================================================== */
+.mm-form { margin-bottom: 16px; }
+.mm-role { margin: 16px 0 0; padding: 0; border: 0; }
+.mm-role legend { padding: 0; font-size: 14px; font-weight: 600; }
+.mm-pilihan { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; }
+
+.mm-daftar { padding: 6px 12px; }
+.mm-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 8px; }
+.mm-item + .mm-item { border-top: 1px solid var(--garis); }
+.mm-item.anak { padding-left: 40px; }
+.mm-item.mati .mm-utama { opacity: .55; }
+.mm-utama { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.mm-ikon {
+  flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px;
+  font-size: 18px; background: #f1f4f8; border-radius: 10px;
+}
+.mm-teks { min-width: 0; }
+.mm-label { font-weight: 600; overflow-wrap: anywhere; }
+.mm-kode { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--abu); font-family: ui-monospace, Menlo, Consolas, monospace; }
+.mm-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.peringatan-label { color: #8a4b00; background: #fff4e5; }
+.mm-kanan { flex: none; display: flex; align-items: center; gap: 4px; }
+
+@media (max-width: 767px) {
+  .mm-item { align-items: flex-start; }
+  .mm-item.anak { padding-left: 20px; }
+}

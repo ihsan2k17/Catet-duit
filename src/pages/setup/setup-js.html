@@ -1,0 +1,216 @@
+<script>
+  /*
+   * Halaman Setup Spreadsheet (khusus admin)
+   *
+   * Alur:
+   *   1. Halaman dibuka → cek() → server cekSetup → kondisi tiap sheet ditampilin
+   *      (belum ada / kolom baru / header bakal ketimpa / sesuai).
+   *   2. "Jalankan setup" → klik sekali jadi "Yakin jalanin?", klik lagi → server jalankanSetupWeb
+   *      → hasilnya ditampilin, terus kondisi dicek ulang.
+   */
+  (function () {
+    function $(id) {
+      return document.getElementById(id);
+    }
+
+    function el(tag, kelas, teks) {
+      const e = document.createElement(tag);
+      if (kelas) e.className = kelas;
+      if (teks !== undefined) e.textContent = teks;
+      return e;
+    }
+
+    function kosongkan(wadah) {
+      while (wadah.firstChild) wadah.removeChild(wadah.firstChild);
+    }
+
+    function pesan(teks, sukses) {
+      $('suPesan').textContent = teks || '';
+      $('suPesan').classList.toggle('sukses', !!sukses);
+    }
+
+    function sesiHabis(err) {
+      return /Sesi habis|nonaktif/.test(err.message);
+    }
+
+    let lagiJalan = false;
+
+    /* ---------- 1. Cek kondisi ---------- */
+
+    async function cek() {
+      $('suSub').textContent = 'Memuat…';
+      $('suJalankan').disabled = true;
+      batalYakin();
+      try {
+        const res = await App.panggil('cekSetup', App.token());
+        tampilKondisi(res);
+        $('suJalankan').disabled = false;
+      } catch (err) {
+        if (sesiHabis(err)) return App.keluar();
+        $('suSub').textContent = '';
+        pesan(err.message);
+      }
+    }
+
+    function tampilKondisi(res) {
+      $('suSub').textContent = res.sheets.length + ' sheet di CONFIG';
+
+      // Link ke spreadsheet
+      const file = $('suFile');
+      kosongkan(file);
+      file.appendChild(document.createTextNode('File: '));
+      const link = el('a', '', res.namaFile || 'Buka spreadsheet');
+      link.href = res.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      file.appendChild(link);
+      file.hidden = false;
+
+      // Hitung yang bakal berubah
+      let jumlahBaru = 0;
+      let jumlahTambah = 0;
+      let jumlahTimpa = 0;
+      for (let i = 0; i < res.sheets.length; i++) {
+        const s = res.sheets[i];
+        if (s.baru) jumlahBaru++;
+        else if (s.kolomTambah.length) jumlahTambah++;
+        jumlahTimpa += s.kolomTimpa.length;
+      }
+
+      const ringkas = $('suRingkas');
+      ringkas.hidden = false;
+      if (jumlahTimpa) {
+        ringkas.className = 'su-ringkas awas';
+        ringkas.textContent = '⚠ Ada ' + jumlahTimpa + ' header yang bakal ketimpa. Kalau urutan kolom di sheet itu beda sama CONFIG, ' +
+          'isi datanya bisa nggak nyambung lagi sama nama kolomnya. Cek dulu sheet-nya sebelum jalanin setup.';
+      } else if (jumlahBaru || jumlahTambah || res.menuBaru.length || res.settingBaru.length || res.kategoriAwal) {
+        ringkas.className = 'su-ringkas ada';
+        const bagian = [];
+        if (jumlahBaru) bagian.push(jumlahBaru + ' sheet baru');
+        if (jumlahTambah) bagian.push(jumlahTambah + ' sheet dapet kolom baru');
+        if (res.menuBaru.length) bagian.push(res.menuBaru.length + ' menu baru');
+        if (res.settingBaru.length) bagian.push(res.settingBaru.length + ' setting baru');
+        if (res.kategoriAwal) bagian.push('kategori awal');
+        ringkas.textContent = 'Kalau setup dijalanin: ' + bagian.join(', ') + '. Data lama nggak dihapus.';
+      } else {
+        ringkas.className = 'su-ringkas aman';
+        ringkas.textContent = '✓ Semua sheet udah sesuai CONFIG. Jalanin setup cuma ngerapihin format & dropdown.';
+      }
+
+      // Daftar sheet
+      const wadah = $('suDaftar');
+      kosongkan(wadah);
+      for (let i = 0; i < res.sheets.length; i++) {
+        wadah.appendChild(barisSheet(res.sheets[i]));
+      }
+
+      // Menu, setting, kategori yang bakal ditambah
+      const lain = $('suLain');
+      kosongkan(lain);
+      if (res.menuBaru.length) lain.appendChild(el('li', '', 'Menu yang bakal ditambah (dari MENU_AWAL): ' + res.menuBaru.join(', ')));
+      if (res.settingBaru.length) lain.appendChild(el('li', '', 'Setting default yang bakal ditambah: ' + res.settingBaru.join(', ')));
+      if (res.kategoriAwal) lain.appendChild(el('li', '', 'Sheet Kategori masih kosong, bakal diisi kategori awal.'));
+      lain.hidden = !lain.firstChild;
+    }
+
+    /** 1 baris sheet: nama + keterangan di kiri, status di kanan */
+    function barisSheet(s) {
+      const baris = el('div', 'su-sheet');
+      const kiri = el('div');
+      kiri.appendChild(el('b', '', s.nama));
+
+      let status = 'sesuai';
+      let label = 'Sesuai';
+      if (s.baru) {
+        status = 'baru';
+        label = 'Belum ada';
+        kiri.appendChild(el('small', '', 'Bakal dibikin dengan kolom: ' + s.kolomTambah.join(', ')));
+      } else {
+        kiri.appendChild(el('small', '', s.baris + ' baris data'));
+        if (s.kolomTambah.length) {
+          status = 'tambah';
+          label = 'Kolom baru';
+          kiri.appendChild(el('small', '', 'Kolom yang bakal ditambah: ' + s.kolomTambah.join(', ')));
+        }
+        for (let i = 0; i < s.kolomTimpa.length; i++) {
+          const k = s.kolomTimpa[i];
+          status = 'timpa';
+          label = 'Header ketimpa';
+          kiri.appendChild(el('small', 'awas', 'Kolom ' + k.kolom + ': "' + k.lama + '" bakal jadi "' + k.baru + '"'));
+        }
+      }
+      baris.appendChild(kiri);
+      baris.appendChild(el('span', 'su-status ' + status, label));
+      return baris;
+    }
+
+    /* ---------- 2. Jalankan setup ---------- */
+
+    let timerYakin = null;
+
+    function batalYakin() {
+      clearTimeout(timerYakin);
+      $('suJalankan').classList.remove('yakin');
+      if (!lagiJalan) $('suJalankan').textContent = 'Jalankan setup';
+    }
+
+    async function jalankan() {
+      const tombol = $('suJalankan');
+      if (!tombol.classList.contains('yakin')) {
+        tombol.classList.add('yakin');
+        tombol.textContent = 'Yakin jalanin?';
+        timerYakin = setTimeout(batalYakin, 4000);
+        return;
+      }
+      clearTimeout(timerYakin);
+      tombol.classList.remove('yakin');
+      tombol.disabled = true;
+      $('suCek').disabled = true;
+      tombol.textContent = 'Lagi jalan…';
+      lagiJalan = true;
+      pesan('Setup lagi jalan, bisa sampai 1 menit…', false);
+      try {
+        const hasil = await App.panggil('jalankanSetupWeb', App.token());
+        tampilHasil(hasil);
+        pesan('Setup selesai.', true);
+      } catch (err) {
+        if (sesiHabis(err)) return App.keluar();
+        pesan('Setup gagal: ' + err.message);
+      } finally {
+        lagiJalan = false;
+        tombol.textContent = 'Jalankan setup';
+        $('suCek').disabled = false;
+      }
+      cek();
+    }
+
+    function tampilHasil(hasil) {
+      const ul = $('suHasil');
+      kosongkan(ul);
+      for (let i = 0; i < hasil.ringkas.length; i++) ul.appendChild(el('li', '', hasil.ringkas[i]));
+      const d = new Date();
+      $('suWaktu').textContent = 'Jam ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      $('suPanelHasil').hidden = false;
+    }
+
+    $('suCek').addEventListener('click', function () {
+      pesan('');
+      cek();
+    });
+    $('suJalankan').addEventListener('click', jalankan);
+
+    document.addEventListener('halaman:setup', cek);
+
+    // Logout → bersihin
+    document.addEventListener('layar:login', function () {
+      batalYakin();
+      kosongkan($('suDaftar'));
+      kosongkan($('suHasil'));
+      kosongkan($('suLain'));
+      $('suPanelHasil').hidden = true;
+      $('suRingkas').hidden = true;
+      $('suFile').hidden = true;
+      pesan('');
+    });
+  })();
+</script>

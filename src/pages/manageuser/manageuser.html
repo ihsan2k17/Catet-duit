@@ -1,0 +1,85 @@
+<section class="mu" data-halaman="manageUser" hidden>
+  <style>
+    .mu-kepala { margin-bottom: 16px; }
+    .mu-kepala h1 { margin: 0; }
+    .mu-kepala .sub { margin: 2px 0 0; }
+
+    /* Baris alat: cari + filter */
+    .mu-alat { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .mu-cari { position: relative; flex: 1 1 240px; }
+    .mu-cari svg {
+      position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+      color: var(--abu); pointer-events: none;
+    }
+    .mu-cari input { padding-left: 38px; }
+    .mu-jml {
+      display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 6px;
+      font-size: 11px; line-height: 18px; text-align: center; background: rgba(0, 0, 0, .07); border-radius: 999px;
+    }
+    #muPesan { min-height: 0; margin: 0 0 12px; }
+    #muPesan:empty { display: none; }
+
+    /* Kartu user */
+    .mu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; }
+    .mu-kartu {
+      display: flex; flex-direction: column; min-width: 0;
+      background: #fff; border: 1px solid #e6e9ee; border-radius: 12px; box-shadow: 0 1px 3px rgba(16, 24, 40, .05);
+    }
+    .mu-kartu.belum { border-color: #f1d9a8; }
+    .mu-atas { display: flex; align-items: center; gap: 12px; padding: 16px; min-width: 0; }
+    .mu-avatar {
+      flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px;
+      font-size: 16px; font-weight: 700; color: var(--biru); background: #e1ecf7; border-radius: 50%;
+    }
+    .mu-kartu.belum .mu-avatar { color: #8a5300; background: #fef3e0; }
+    .mu-info { flex: 1; min-width: 0; }
+    .mu-email { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+    .mu-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 4px; font-size: 12px; }
+    .mu-status { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+    .mu-status::before { content: ''; width: 7px; height: 7px; background: currentColor; border-radius: 50%; }
+    .mu-status.aktif { color: #137333; }
+    .mu-status.belum { color: #a15c00; }
+    .mu-chip { padding: 1px 8px; font-size: 11px; font-weight: 600; color: var(--biru); background: #e1ecf7; border-radius: 999px; }
+
+    .mu-bawah {
+      display: flex; align-items: center; gap: 10px; margin-top: auto; padding: 10px 16px;
+      background: #fafbfc; border-top: 1px solid #eef0f3; border-radius: 0 0 12px 12px;
+    }
+    .mu-role {
+      display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; margin: 0;
+      font-size: 13px; font-weight: 500; color: var(--abu);
+    }
+    .mu-role select { flex: 0 1 150px; width: auto; min-width: 0; padding: 6px 10px; font-size: 14px; }
+    .mu-catatan { flex: 1; font-size: 13px; color: var(--abu); }
+    .mu-catatan b { color: #202124; font-weight: 600; }
+    button.mu-aksi { flex: none; width: auto; margin: 0; padding: 7px 14px; font-size: 13px; white-space: nowrap; }
+    button.mu-aksi.nonaktifkan { color: var(--merah); background: #fff; border: 1px solid #f3d0cd; }
+    button.mu-aksi.nonaktifkan:hover { background: #fdecea; }
+    button.mu-aksi.yakin, button.mu-aksi.yakin:hover { color: #fff; background: var(--merah); border-color: var(--merah); }
+
+    .mu-kosong {
+      grid-column: 1 / -1; padding: 32px 16px; font-size: 14px; text-align: center; color: var(--abu);
+      background: #fff; border: 1px dashed #d5dae1; border-radius: 12px;
+    }
+  </style>
+
+  <div class="mu-kepala">
+    <h1>Kelola User</h1>
+    <p class="sub">Atur role dan aktifin akun yang baru daftar.</p>
+  </div>
+
+  <div class="mu-alat">
+    <div class="mu-cari">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="muCari" type="search" placeholder="Cari email…" aria-label="Cari email" autocomplete="off">
+    </div>
+    <div class="segmen" role="tablist" aria-label="Filter user">
+      <button type="button" role="tab" data-filter="semua">Semua<span class="mu-jml" id="muJmlSemua">0</span></button>
+      <button type="button" role="tab" data-filter="nonaktif">Belum aktif<span class="mu-jml" id="muJmlBelum">0</span></button>
+    </div>
+  </div>
+
+  <p class="pesan" id="muPesan" role="status"></p>
+  <div class="mu-grid" id="muDaftar"></div>
+</section>

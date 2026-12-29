@@ -1,0 +1,432 @@
+<script>
+  (() => {
+    const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+    const formatRp = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
+    const formatAngka = new Intl.NumberFormat('id-ID');
+    const rp = (n) => formatRp.format(n);
+    const $ = (id) => document.getElementById(id);
+
+    // bacaId: id hasil baca struk terakhir. Ikut dikirim pas Simpan biar server bisa nyatet tebakan vs hasil akhir (Log Baca).
+    const state = { info: null, tipe: 'Pengeluaran', editId: null, daftar: [], bacaId: '' };
+
+    /* ---------- Helper ---------- */
+
+    const angka = (s) => Number(String(s).replace(/\D/g, '')) || 0;
+
+    function tanggalPendek(p) {
+      const [y, m, d] = p.split('-').map(Number);
+      const hari = HARI[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+      return hari + ', ' + d + ' ' + BULAN[m - 1] + (p.slice(0, 4) === state.info.hariIni.slice(0, 4) ? '' : ' ' + y);
+    }
+
+    function pesan(teks, jenis) {
+      const p = $('trxPesan');
+      p.textContent = teks || '';
+      p.classList.toggle('sukses', jenis === 'sukses');
+      p.classList.toggle('netral', jenis === 'netral');
+    }
+
+    function tanganiError(err) {
+      if (/Sesi habis|nonaktif/.test(err.message)) return App.keluar();
+      pesan(err.message);
+    }
+
+    function el(tag, kelas, teks) {
+      const e = document.createElement(tag);
+      if (kelas) e.className = kelas;
+      if (teks !== undefined) e.textContent = teks;
+      return e;
+    }
+
+    /* ---------- Form ---------- */
+
+    function isiKategori(pilih) {
+      const list = (state.info && state.info.kategori[state.tipe]) || [];
+      const sel = $('trxKategori');
+      sel.replaceChildren(...list.map((k) => new Option(k, k)));
+      if (pilih && list.includes(pilih)) sel.value = pilih;
+      sel.disabled = !list.length;
+      if (!list.length) sel.replaceChildren(new Option('Belum ada kategori ' + state.tipe.toLowerCase(), ''));
+    }
+
+    function setTipe(tipe, kategori) {
+      state.tipe = tipe;
+      document.querySelectorAll('.trx-tipe button').forEach((b) => {
+        const aktif = b.dataset.tipe === tipe;
+        b.classList.toggle('aktif', aktif);
+        b.setAttribute('aria-checked', aktif);
+      });
+      isiKategori(kategori);
+    }
+
+    /** Balik ke mode "catat baru". Tipe, kategori, tanggal, akun dibiarin biar cepet input berikutnya. */
+    function modeBaru() {
+      state.editId = null;
+      $('trxJudul').textContent = 'Catat transaksi';
+      $('trxSimpan').textContent = 'Simpan';
+      $('trxBatal').hidden = true;
+      ['trxJumlah', 'trxKeterangan', 'trxCatatan'].forEach((id) => ($(id).value = ''));
+      resetStruk();
+      tandaiDiedit();
+    }
+
+    function mulaiEdit(t) {
+      state.editId = t.id;
+      resetStruk();
+      setTipe(t.tipe, t.kategori);
+      $('trxJumlah').value = formatAngka.format(t.jumlah);
+      $('trxTanggal').value = t.tanggal;
+      $('trxKeterangan').value = t.keterangan;
+      $('trxAkun').value = t.akun;
+      $('trxCatatan').value = t.catatan;
+      $('trxJudul').textContent = 'Ubah transaksi';
+      $('trxSimpan').textContent = 'Simpan perubahan';
+      $('trxBatal').hidden = false;
+      pesan($('trxKategori').value === t.kategori ? '' :
+        'Kategori lama "' + t.kategori + '" udah nggak ada di daftar, pilih yang baru.');
+      tandaiDiedit();
+      $('trxForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function tandaiDiedit() {
+      document.querySelectorAll('#trxDaftar .trx-item').forEach((e) => {
+        e.classList.toggle('diedit', !!state.editId && e.dataset.id === state.editId);
+      });
+    }
+
+    /* ---------- Daftar transaksi ---------- */
+
+    function renderDaftar(list) {
+      state.daftar = list;
+      const wadah = $('trxDaftar');
+      $('trxDaftarSub').textContent = list.length ? list.length + ' transaksi terbaru' : '';
+      if (!list.length) {
+        wadah.replaceChildren(el('p', 'kosong', 'Belum ada transaksi. Yuk catat yang pertama.'));
+        return;
+      }
+      wadah.replaceChildren(...list.map(itemTransaksi));
+      tandaiDiedit();
+    }
+
+    function itemTransaksi(t) {
+      const item = el('div', 'trx-item');
+      item.dataset.id = t.id;
+
+      const info = el('div', 'trx-info');
+      info.append(
+        el('b', '', t.keterangan || t.kategori),
+        el('small', '', [tanggalPendek(t.tanggal), t.kategori, t.akun].filter(Boolean).join(' · '))
+      );
+      if (t.catatan) info.title = t.catatan;
+
+      const kanan = el('div', 'trx-kanan');
+      kanan.append(el('span', 'nilai', (t.tipe === 'Pemasukan' ? '+' : '−') + rp(t.jumlah)));
+      if (t.bolehUbah) {
+        const tombol = el('div', 'trx-tombol');
+        const ubah = el('button', '', 'Ubah');
+        ubah.type = 'button';
+        ubah.addEventListener('click', () => mulaiEdit(t));
+        tombol.append(ubah, tombolHapus(t));
+        kanan.append(tombol);
+      }
+      item.append(info, kanan);
+      return item;
+    }
+
+    /** Klik pertama: "Yakin?". Klik kedua (dalam 4 detik): beneran dihapus. */
+    function tombolHapus(t) {
+      const b = el('button', 'hapus', 'Hapus');
+      b.type = 'button';
+      let timer = null;
+      b.addEventListener('click', async () => {
+        if (!b.classList.contains('yakin')) {
+          b.classList.add('yakin');
+          b.textContent = 'Yakin hapus?';
+          timer = setTimeout(() => {
+            b.classList.remove('yakin');
+            b.textContent = 'Hapus';
+          }, 4000);
+          return;
+        }
+        clearTimeout(timer);
+        b.disabled = true;
+        b.textContent = 'Menghapus…';
+        try {
+          const res = await App.panggil('hapusTransaksi', App.token(), t.id);
+          if (!res.ok) {
+            pesan(res.pesan);
+            b.disabled = false;
+            b.classList.remove('yakin');
+            b.textContent = 'Hapus';
+            return;
+          }
+          if (state.editId === t.id) modeBaru();
+          pesan(res.pesan, 'sukses');
+          renderDaftar(await App.panggil('ambilTransaksiTerbaru', App.token()));
+        } catch (err) {
+          tanganiError(err);
+        }
+      });
+      return b;
+    }
+
+    /* ---------- Muat & simpan ---------- */
+
+    async function muat() {
+      pesan('Memuat…', 'netral');
+      try {
+        const [info, daftar] = await Promise.all([
+          App.panggil('infoFormTransaksi', App.token()),
+          App.panggil('ambilTransaksiTerbaru', App.token()),
+        ]);
+        state.info = info;
+        $('trxAkunList').replaceChildren(...info.akun.map((a) => new Option(a)));
+        if (!$('trxTanggal').value) $('trxTanggal').value = info.hariIni;
+        setTipe(state.tipe, $('trxKategori').value);
+        renderDaftar(daftar);
+        pesan('');
+      } catch (err) {
+        tanganiError(err);
+      }
+    }
+
+    $('trxForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!state.info) return;
+      const data = {
+        id: state.editId,
+        tanggal: $('trxTanggal').value,
+        tipe: state.tipe,
+        kategori: $('trxKategori').value,
+        jumlah: angka($('trxJumlah').value),
+        keterangan: $('trxKeterangan').value,
+        akun: $('trxAkun').value,
+        catatan: $('trxCatatan').value,
+        bacaId: state.bacaId,
+      };
+      if (!data.jumlah) { pesan('Isi jumlahnya dulu.'); return $('trxJumlah').focus(); }
+      if (!data.kategori) { pesan('Pilih kategorinya dulu.'); return $('trxKategori').focus(); }
+      if (!data.tanggal) { pesan('Isi tanggalnya dulu.'); return $('trxTanggal').focus(); }
+
+      const btn = $('trxSimpan');
+      const labelAwal = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan…';
+      pesan('');
+      try {
+        const res = await App.panggil('simpanTransaksi', App.token(), data);
+        if (!res.ok) return pesan(res.pesan);
+        modeBaru();
+        pesan(res.pesan, 'sukses');
+        renderDaftar(await App.panggil('ambilTransaksiTerbaru', App.token()));
+      } catch (err) {
+        tanganiError(err);
+      } finally {
+        btn.disabled = false;
+        if (btn.textContent === 'Menyimpan…') btn.textContent = state.editId ? labelAwal : 'Simpan';
+      }
+    });
+
+    // Jumlah: cuma angka, otomatis dikasih titik ribuan (150000 → 150.000)
+    $('trxJumlah').addEventListener('input', (e) => {
+      const n = angka(e.target.value);
+      e.target.value = n ? formatAngka.format(n) : '';
+    });
+
+    document.querySelectorAll('.trx-tipe button').forEach((b) => {
+      b.addEventListener('click', () => setTipe(b.dataset.tipe));
+    });
+
+    $('trxBatal').addEventListener('click', () => {
+      modeBaru();
+      pesan('');
+    });
+
+    document.addEventListener('halaman:transaksi', muat);
+
+    // Logout → bersihin semua biar user berikutnya nggak lihat data sebelumnya.
+    /* ---------- Baca struk (foto / upload / seret / tempel) ---------- */
+
+    const MAKS_ASLI = 5 * 1024 * 1024; // PDF / gambar yang nggak bisa dikecilin: maks 5 MB
+    let lagiBaca = false;
+
+    function statusStruk(teks, jenis) {
+      const p = $('trxStrukStatus');
+      p.textContent = teks || '';
+      p.classList.toggle('sukses', jenis === 'sukses');
+      p.classList.toggle('gagal', jenis === 'gagal');
+    }
+
+    function resetStruk() {
+      state.bacaId = '';
+      statusStruk('');
+      $('trxStrukTeks').hidden = true;
+      $('trxStrukTeks').querySelector('pre').textContent = '';
+    }
+
+    function keBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(',')[1] || '');
+        r.onerror = () => reject(new Error('File-nya nggak bisa dibaca.'));
+        r.readAsDataURL(blob);
+      });
+    }
+
+    /** Kecilin gambar (sisi terpanjang maks 1600px, jadi JPEG) biar cepet dikirim. */
+    function kecilkanGambar(file) {
+      return new Promise((resolve, reject) => {
+        if (!window.URL || !URL.createObjectURL) return reject(new Error('nggak didukung'));
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          const skala = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.naturalWidth * skala));
+          c.height = Math.max(1, Math.round(img.naturalHeight * skala));
+          const ctx = c.getContext('2d');
+          if (!ctx) return reject(new Error('nggak didukung'));
+          ctx.fillStyle = '#fff'; // PNG transparan jadi latar putih
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error('gambar nggak bisa dibuka'));
+        };
+        img.src = url;
+      });
+    }
+
+    async function siapkanFile(file) {
+      const tipe = String(file.type || '').toLowerCase();
+      if (tipe === 'application/pdf') {
+        if (file.size > MAKS_ASLI) throw new Error('PDF kegedean (maks 5 MB).');
+        return { nama: file.name, tipe: tipe, data: await keBase64(file) };
+      }
+      if (!tipe.startsWith('image/')) throw new Error('Pakai foto (JPG/PNG) atau PDF ya.');
+      try {
+        return { nama: file.name, tipe: 'image/jpeg', data: await kecilkanGambar(file) };
+      } catch (e) {
+        // Nggak bisa dikecilin di browser ini: kirim aslinya kalau formatnya didukung & nggak kegedean.
+        if (file.size > MAKS_ASLI || !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(tipe)) {
+          throw new Error('Gambar ini nggak bisa dibaca. Coba foto ulang, atau pakai JPG/PNG.');
+        }
+        return { nama: file.name, tipe: tipe, data: await keBase64(file) };
+      }
+    }
+
+    function tombolStruk(aktif) {
+      ['trxFotoBtn', 'trxUploadBtn'].forEach((id) => ($(id).disabled = !aktif));
+    }
+
+    async function prosesStruk(file) {
+      if (!file || lagiBaca || !state.info) return;
+      lagiBaca = true;
+      tombolStruk(false);
+      $('trxStrukTeks').hidden = true;
+      statusStruk('Membaca struk… (bisa 5–10 detik)');
+      try {
+        const kirim = await siapkanFile(file);
+        const res = await App.panggil('bacaStruk', App.token(), kirim);
+        if (!res.ok) statusStruk(res.pesan, 'gagal');
+        else isiDariStruk(res);
+      } catch (err) {
+        if (/Sesi habis|nonaktif/.test(err.message)) return App.keluar();
+        statusStruk(err.message, 'gagal');
+      } finally {
+        lagiBaca = false;
+        tombolStruk(true);
+        $('trxFoto').value = '';
+        $('trxUpload').value = '';
+      }
+    }
+
+    /** Isi form dari hasil baca (kategori cuma tebakan). Nggak langsung disimpan, user cek dulu. */
+    function isiDariStruk(res) {
+      state.bacaId = res.bacaId || '';
+      const kebaca = [];
+      if (state.tipe !== 'Pengeluaran') setTipe('Pengeluaran');
+      if (res.jumlah) {
+        $('trxJumlah').value = formatAngka.format(res.jumlah);
+        kebaca.push(rp(res.jumlah));
+      }
+      if (res.tanggal) {
+        $('trxTanggal').value = res.tanggal;
+        kebaca.push(tanggalPendek(res.tanggal));
+      }
+      if (res.toko) {
+        if (!$('trxKeterangan').value.trim()) $('trxKeterangan').value = res.toko;
+        kebaca.push(res.toko);
+      }
+      const sel = $('trxKategori');
+      const kategoriKetebak = !!res.kategori && Array.from(sel.options).some((o) => o.value === res.kategori);
+      if (kategoriKetebak) {
+        sel.value = res.kategori;
+        kebaca.push(res.kategori);
+      }
+      $('trxStrukTeks').querySelector('pre').textContent = res.teks || '';
+      $('trxStrukTeks').hidden = !res.teks;
+      if (res.jumlah) {
+        const saran = !kategoriKetebak
+          ? 'Cek dulu, pilih kategori, terus Simpan.'
+          : res.kategoriDari === 'riwayat'
+            ? 'Kategori diambil dari transaksi lu sebelumnya di toko ini. Cek dulu, terus Simpan.'
+            : res.kategoriDari === 'model'
+              ? 'Kategori ditebak dari kebiasaan lu (yakin ' + Math.round((res.kategoriYakin || 0) * 100) + '%). Cek dulu, terus Simpan.'
+              : 'Kategori ditebak dari isi struk. Cek dulu, terus Simpan.';
+        statusStruk('Kebaca: ' + kebaca.join(' · ') + '. ' + saran, 'sukses');
+      } else {
+        statusStruk('Total-nya nggak ketemu' + (kebaca.length ? ' (kebaca: ' + kebaca.join(' · ') + ')' : '') + '. Isi jumlahnya manual ya.', 'gagal');
+      }
+      $('trxJumlah').focus();
+    }
+
+    $('trxFotoBtn').addEventListener('click', () => $('trxFoto').click());
+    $('trxUploadBtn').addEventListener('click', () => $('trxUpload').click());
+    ['trxFoto', 'trxUpload'].forEach((id) => {
+      $(id).addEventListener('change', (e) => prosesStruk(e.target.files[0]));
+    });
+
+    // Seret file ke halaman (desktop). File yang dijatuhin di luar form juga ditangkep,
+    // biar browser nggak malah ngebuka file-nya dan ninggalin aplikasi.
+    const halamanIni = () => App.halaman === 'transaksi' && !!App.user;
+    const adaFile = (e) => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+    document.addEventListener('dragover', (e) => {
+      if (!adaFile(e)) return;
+      e.preventDefault();
+      if (halamanIni()) $('trxStruk').classList.add('seret');
+    });
+    document.addEventListener('dragleave', (e) => {
+      if (!e.relatedTarget) $('trxStruk').classList.remove('seret');
+    });
+    document.addEventListener('drop', (e) => {
+      if (!adaFile(e)) return;
+      e.preventDefault();
+      $('trxStruk').classList.remove('seret');
+      if (halamanIni()) prosesStruk(e.dataTransfer.files[0]);
+    });
+
+    // Tempel gambar (Ctrl+V), mis. screenshot struk / e-struk. Teks biasa tetap nempel normal.
+    document.addEventListener('paste', (e) => {
+      if (!halamanIni() || !e.clipboardData) return;
+      const item = [...e.clipboardData.items].find((i) => i.kind === 'file' && /^image\//.test(i.type));
+      if (!item) return;
+      e.preventDefault();
+      prosesStruk(item.getAsFile());
+    });
+
+    document.addEventListener('layar:login', () => {
+      state.info = null;
+      state.tipe = 'Pengeluaran';
+      modeBaru();
+      ['trxTanggal', 'trxAkun'].forEach((id) => ($(id).value = ''));
+      $('trxDaftar').replaceChildren();
+      $('trxDaftarSub').textContent = '';
+      pesan('');
+    });
+  })();
+</script>
