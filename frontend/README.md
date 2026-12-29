@@ -1,6 +1,6 @@
 # Catet Duit — frontend (React + Vite + TypeScript)
 
-Tampilan baru Catet Duit. Datanya tetap dari Apps Script: semua permintaan lewat `src/server/Api.js` (`doPost`).
+Tampilan baru Catet Duit. Datanya tetap dari Apps Script: semua permintaan lewat `src/core/api.router.js` (`doPost`).
 
 ## Jalanin di laptop
 
@@ -50,18 +50,18 @@ src/
       index.ts                ← daftar halaman fitur ini: { keyMenu: Halaman }
 ```
 
-| Modul | Key menu | Server (src/server) |
+| Modul | Key menu | Server (src/modules) |
 | --- | --- | --- |
-| `auth` | (layar login & daftar) | Auth.js, Register.js, Menu.js |
-| `dashboard` | `dashboard` | Dashboard.js |
-| `transaksi` | `transaksi` | Transaksi.js, Struk.js |
-| `analisa-keuangan` | `simulasidca`, `kreditkendaraan`, `simulasikpr` (juga bisa tanpa login) | AnalisaKeuangan.js |
-| `reksadana` | `reksadanatransaksi` | ReksadanaTransaksi.js |
-| `saham` | `sahamtransaksi` | SahamTransaksi.js |
-| `data-master` | `datamaster` | DataMaster.js |
-| `kelola-menu` | `manageMenu` | ManageMenu.js |
-| `kelola-user` | `manageUser` | ManageUser.js |
-| `setup` | `setup` | SetupWeb.js (+ Setup.js) |
+| `auth` | (layar login & daftar) | auth/, menu/ |
+| `dashboard` | `dashboard` | dashboard/ |
+| `transaksi` | `transaksi` | transaksi/ (+ belajar/ buat Log Baca) |
+| `analisa-keuangan` | `simulasidca`, `kreditkendaraan`, `simulasikpr` (juga bisa tanpa login) | analisa-keuangan/ |
+| `reksadana` | `reksadanatransaksi` | reksadana/ |
+| `saham` | `sahamtransaksi` | saham/ |
+| `data-master` | `datamaster` | data-master/ |
+| `kelola-menu` | `manageMenu` | menu/ |
+| `kelola-user` | `manageUser` | user/ |
+| `setup` | `setup` | setup/ |
 
 ### Aturan
 
@@ -82,7 +82,8 @@ src/
    ```
 3. Gabungin di `src/app/routes.ts`: `...halamanFitur`.
 4. Bikin menunya di halaman Kelola Menu (key sama persis kayak `keymenu`).
-5. Fungsi server baru → tambahin namanya di `AKSI_API` di `src/server/Api.js`, terus `clasp push` + deploy versi baru.
+5. Aksi server baru → controller-nya di `src/modules/<fitur>/`, daftarin di `RUTE_API` (`src/core/api.router.js`),
+   terus `clasp push` + deploy versi baru.
 
 ## Online (Vercel)
 

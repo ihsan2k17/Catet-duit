@@ -1,4 +1,4 @@
-/** Tipe data Analisa Keuangan. Bentuknya ngikut src/server/AnalisaKeuangan.js */
+/** Tipe data Analisa Keuangan. Bentuknya ngikut src/modules/analisa-keuangan/analisa.service.js */
 
 /* ---------- Simulasi DCA: CalculationDataCostAveragingAllVariance(params, persen) ---------- */
 

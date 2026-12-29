@@ -1,4 +1,4 @@
-/** Request halaman Transaksi. Server: src/server/Transaksi.js, Struk.js */
+/** Request halaman Transaksi. Server: src/modules/transaksi/ */
 import { panggilSesi } from '@/shared/api/client';
 import type { FileKirim, HasilAksi } from '@/shared/types';
 import type { DataTransaksi, HasilBacaStruk, InfoForm, Transaksi } from './transaksi.types';

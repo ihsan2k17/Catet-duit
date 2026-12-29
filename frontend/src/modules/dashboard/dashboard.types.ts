@@ -15,7 +15,7 @@ export interface RekapTransaksi {
   jumlah: number;
 }
 
-/** ambilDashboard (Dashboard.js) */
+/** ambilDashboard (DashboardService.transaksi) */
 export interface DataTransaksi extends DataPeriode {
   totalKeluar: number;
   totalMasuk: number;
@@ -32,7 +32,7 @@ export interface LogTransaksi {
   akun: string;
 }
 
-/** AmbilDashboardSaham (Dashboard.js) */
+/** AmbilDashboardSaham (DashboardService.saham) */
 export interface DataSaham extends DataPeriode {
   adaRiwayat: boolean;
   totalPembelian: number;
@@ -41,7 +41,7 @@ export interface DataSaham extends DataPeriode {
   perJenis: { jenisSaham: string; totalLot: number }[];
 }
 
-/** ambilDashboardReksadana (Dashboard.js) */
+/** ambilDashboardReksadana (DashboardService.reksadana) */
 export interface DataReksadana extends DataPeriode {
   adaRiwayat: boolean;
   totalPembelian: number;

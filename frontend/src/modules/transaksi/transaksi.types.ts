@@ -1,4 +1,4 @@
-/** Tipe data halaman Transaksi. Bentuknya ngikut src/server/Transaksi.js & Struk.js */
+/** Tipe data halaman Transaksi. Bentuknya ngikut src/modules/transaksi/ (transaksi.service.js & struk.parser.js) */
 
 export type TipeTransaksi = 'Pengeluaran' | 'Pemasukan';
 

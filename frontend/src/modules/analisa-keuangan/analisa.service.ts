@@ -1,5 +1,5 @@
 /**
- * Request Analisa Keuangan. Server: src/server/AnalisaKeuangan.js
+ * Request Analisa Keuangan. Server: src/modules/analisa-keuangan/analisa.service.js
  * Semua fungsi ini publik (nggak nyentuh spreadsheet), jadi bisa dipakai tanpa login → pakai panggil(), bukan panggilSesi().
  */
 import { panggil } from '@/shared/api/client';

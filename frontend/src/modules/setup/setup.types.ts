@@ -1,4 +1,4 @@
-/** Tipe data halaman Setup. Bentuknya ngikut src/server/SetupWeb.js + Setup.js (rencanaSetup_) */
+/** Tipe data halaman Setup. Bentuknya ngikut src/modules/setup/ (SetupRepository.rencana) */
 
 /** Kondisi 1 sheet dibanding CONFIG */
 export interface KondisiSheet {

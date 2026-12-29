@@ -9,7 +9,7 @@ import '../setup.css';
 type Pesan = { teks: string; sukses?: boolean };
 
 /**
- * Setup Spreadsheet (admin): cek kondisi tiap sheet dibanding CONFIG di Setup.js,
+ * Setup Spreadsheet (admin): cek kondisi tiap sheet dibanding CONFIG di src/config/config.js,
  * terus "Jalankan setup" (klik 2x) = sama kayak setupSpreadsheet() dari editor. Aman dijalanin berkali-kali.
  */
 export default function SetupPage() {
@@ -40,7 +40,7 @@ export default function SetupPage() {
         <div>
           <h1>Setup Spreadsheet</h1>
           <p className="sub">
-            Nyiapin sheet, kolom, menu &amp; setting sesuai <b>CONFIG</b> di Setup.js. Sama kayak jalanin <code>setupSpreadsheet()</code> dari editor, aman dijalanin
+            Nyiapin sheet, kolom, menu &amp; setting sesuai <b>CONFIG</b> di config/config.js. Sama kayak jalanin <code>setupSpreadsheet()</code> dari editor, aman dijalanin
             berkali-kali.
           </p>
         </div>

@@ -34,7 +34,7 @@ export function bacaDesimal(teks: string): number | null {
 /**
  * Angka format Indonesia yang bisa desimal (NAV, unit): titik = ribuan, koma = desimal.
  * "1.234,5678" → 1234.5678   "1234,5" → 1234.5   "1.250.000" → 1250000   "1234.5678" → 1234.5678
- * Kosong → 0, ngaco → NaN. Aturannya sama kayak angkaDesimalDariSel_ di server.
+ * Kosong → 0, ngaco → NaN. Aturannya sama kayak TeksUtil.angkaDesimalDariSel di server.
  */
 export function angkaIndonesia(teks: string): number {
   const s = String(teks || '').replace(/rp/gi, '').replace(/\s/g, '');

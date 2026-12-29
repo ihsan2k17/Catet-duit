@@ -1,4 +1,4 @@
-/** Tipe data halaman Transaksi Saham. Bentuknya ngikut src/server/SahamTransaksi.js */
+/** Tipe data halaman Transaksi Saham. Bentuknya ngikut src/modules/saham/saham.service.js */
 
 /** 1 baris riwayat dari getDataSahamTransaksi(token) */
 export interface TransaksiSaham {

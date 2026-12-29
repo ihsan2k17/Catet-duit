@@ -32,7 +32,7 @@ export const SKEMA_KPR: SkemaKpr[] = [
   { key: 'inhouse', label: 'Cicilan Bertahap / In-House', ikon: '🤝', ket: 'Bayar langsung ke developer, biasanya tenor pendek & bunga flat (atau 0%).' },
 ];
 
-/* Batas & angka awal. Batas sama kayak di AnalisaKeuangan.js */
+/* Batas & angka awal. Batas sama kayak di analisa.service.js */
 export const DCA_MAKS_BULAN = 600; // DCA_MAKS_BULAN
 export const KKB_MAKS_TAHUN = 10; // KKB_MAKS_TAHUN
 export const KPR_MAKS_TAHUN = 30; // KPR_MAKS_TAHUN

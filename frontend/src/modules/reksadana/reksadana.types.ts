@@ -1,4 +1,4 @@
-/** Tipe data halaman Transaksi Reksadana. Bentuknya ngikut src/server/ReksadanaTransaksi.js */
+/** Tipe data halaman Transaksi Reksadana. Bentuknya ngikut src/modules/reksadana/reksadana.service.js */
 
 /** getPortfolioReksadana(token) → 1 portfolio milik user */
 export interface Portfolio {

@@ -1,4 +1,4 @@
-/** Request halaman Transaksi Reksadana. Server: src/server/ReksadanaTransaksi.js */
+/** Request halaman Transaksi Reksadana. Server: src/modules/reksadana/reksadana.service.js */
 import { panggilSesi } from '@/shared/api/client';
 import type { FileKirim, HasilAksi, HasilUpload } from '@/shared/types';
 import type {

@@ -1,4 +1,4 @@
-/** Request halaman Transaksi Saham. Server: src/server/SahamTransaksi.js */
+/** Request halaman Transaksi Saham. Server: src/modules/saham/ */
 import { errorSesiHabis, panggilSesi, pesanError } from '@/shared/api/client';
 import type { FileKirim, HasilAksi, HasilUpload } from '@/shared/types';
 import type { DataSaham, DataSimpanSaham, HasilScreenshotSaham, JenisTransaksi, KodeSaham, KolomUploadSaham, TransaksiSaham } from './saham.types';

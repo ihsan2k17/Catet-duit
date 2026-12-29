@@ -1,4 +1,4 @@
-/** Request halaman Kelola User (admin). Server: src/server/ManageUser.js */
+/** Request halaman Kelola User (admin). Server: src/modules/user/user.service.js */
 import { panggilSesi } from '@/shared/api/client';
 import type { HasilAksi } from '@/shared/types';
 import type { PerubahanUser, UserAdmin } from './kelolauser.types';

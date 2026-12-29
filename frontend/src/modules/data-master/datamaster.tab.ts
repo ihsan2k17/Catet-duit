@@ -1,6 +1,6 @@
 import type { KunciMaster } from './datamaster.types';
 
-/** Pengaturan tiap tab. Kunci = nama master di server (DataMaster.js). */
+/** Pengaturan tiap tab. Kunci = nama master di server (MASTER_DATA di datamaster.service.js). */
 export interface PengaturanTab {
   judul: string;
   labelNama: string;

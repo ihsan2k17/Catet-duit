@@ -1,5 +1,5 @@
 /**
- * Satu-satunya pintu ke Apps Script (src/server/Api.js → doPost).
+ * Satu-satunya pintu ke Apps Script (src/core/api.router.js → doPost).
  * Halaman nggak manggil ini langsung: lewat file *.service.ts di modulnya masing-masing.
  *
  *   panggil('login', email, password)        → fungsi publik (belum login)

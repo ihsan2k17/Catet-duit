@@ -1,5 +1,5 @@
 /**
- * Request halaman Dashboard. Server: src/server/Dashboard.js
+ * Request halaman Dashboard. Server: src/modules/dashboard/
  * periode null → server yang milih (hari / bulan / tahun ini).
  */
 import { panggilSesi } from '@/shared/api/client';

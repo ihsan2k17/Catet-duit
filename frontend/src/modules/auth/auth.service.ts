@@ -1,6 +1,6 @@
 /**
  * Semua request soal akun: setting publik, login, daftar, cek sesi, menu, logout.
- * Server: src/server/Auth.js, Register.js, Menu.js, Api.js (configPublik).
+ * Server: src/modules/auth/ (termasuk configPublik) & src/modules/menu/.
  */
 import { panggil } from '@/shared/api/client';
 import type { ConfigPublik, MenuItem, User } from '@/shared/types';

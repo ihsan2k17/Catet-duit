@@ -1,4 +1,4 @@
-/** Request halaman Kelola Menu. Server: src/server/ManageMenu.js */
+/** Request halaman Kelola Menu. Server: src/modules/menu/menu.service.js */
 import { panggilSesi } from '@/shared/api/client';
 import type { HasilAksi } from '@/shared/types';
 import type { DaftarMenuAdmin, DataMenu } from './kelolamenu.types';

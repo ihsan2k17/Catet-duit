@@ -24,7 +24,7 @@ export default function KelolaMenuPage() {
 
   const menu = data.data?.menu || [];
   const peta = Object.fromEntries(menu.map((m) => [m.key, m]));
-  /** Sub menu sah = parent-nya ada dan parent-nya menu utama (aturan sama kayak Menu.js). */
+  /** Sub menu sah = parent-nya ada dan parent-nya menu utama (aturan sama kayak MenuService di server). */
   const isAnak = (m: BarisMenu) => !!peta[m.parent] && m.parent !== m.key && !peta[m.parent].parent;
 
   /** Ambil ulang daftar + menu sidebar (biar langsung ikut berubah). */

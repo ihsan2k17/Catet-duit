@@ -1,4 +1,4 @@
-/** Request halaman Data Master. Server: src/server/DataMaster.js */
+/** Request halaman Data Master. Server: src/modules/data-master/ */
 import { panggilSesi } from '@/shared/api/client';
 import type { HasilAksi } from '@/shared/types';
 import type { DataMaster, DataSimpanMaster, KunciMaster } from './datamaster.types';

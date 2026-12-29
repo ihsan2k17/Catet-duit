@@ -1,4 +1,4 @@
-/** Request halaman Setup (admin). Server: src/server/SetupWeb.js (manggil fungsi di Setup.js) */
+/** Request halaman Setup (admin). Server: src/modules/setup/ */
 import { panggilSesi } from '@/shared/api/client';
 import type { HasilSetup, RencanaSetup } from './setup.types';
 

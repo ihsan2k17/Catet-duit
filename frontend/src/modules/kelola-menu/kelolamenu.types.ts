@@ -1,4 +1,4 @@
-/** Tipe data halaman Kelola Menu. Bentuknya ngikut src/server/ManageMenu.js */
+/** Tipe data halaman Kelola Menu. Bentuknya ngikut src/modules/menu/menu.service.js */
 
 /** 1 baris sheet menu (versi lengkap buat admin, termasuk yang nonaktif). */
 export interface BarisMenu {

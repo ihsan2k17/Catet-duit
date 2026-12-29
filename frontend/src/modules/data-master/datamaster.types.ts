@@ -1,4 +1,4 @@
-/** Tipe data halaman Data Master. Bentuknya ngikut src/server/DataMaster.js */
+/** Tipe data halaman Data Master. Bentuknya ngikut src/modules/data-master/datamaster.service.js */
 
 export type KunciMaster = 'kodeSaham' | 'jenisReksadana' | 'produkReksadana' | 'jenisTransaksi';
 
