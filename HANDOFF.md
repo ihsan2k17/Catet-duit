@@ -1,10 +1,10 @@
 # HANDOFF — pindah tampilan ke React + Vite
 
 Catatan progres pindah frontend Catet Duit dari HtmlService (Apps Script) ke **React + Vite + TypeScript**
-(folder `frontend/`, di-hosting di **GitHub Pages**). Apps Script tetap jadi backend lewat `src/server/Api.js`.
+(folder `frontend/`, di-hosting di **Vercel**, kode di GitHub). Apps Script tetap jadi backend lewat `src/server/Api.js`.
 UI lama (`doGet` di `Web.js`) **tetap jalan** sampai semua halaman pindah.
 
-Terakhir diupdate: 29 Desember 2026 (perbaikan baca struk + persiapan GitHub)
+Terakhir diupdate: 29 Desember 2026 (kode di GitHub, hosting pindah ke Vercel)
 
 ## Status tahap
 
@@ -12,7 +12,7 @@ Terakhir diupdate: 29 Desember 2026 (perbaikan baca struk + persiapan GitHub)
   - `src/server/Api.js`: `doPost` + daftar fungsi yang boleh dipanggil (`AKSI_API`) + `configPublik()`
   - `frontend/`: React 19.3 + Vite 8.4 + TypeScript 7.1 (`npm audit`: 0 kerentanan)
   - Login, daftar, cek sesi, logout, menu dari sheet, sidebar desktop, drawer + bottom bar HP, routing `#/key`
-  - Workflow GitHub Pages: `frontend/github-pages.yml` (**pindahin manual** ke `.github/workflows/frontend.yml`)
+  - Hosting: awalnya GitHub Pages (workflow `.github/workflows/frontend.yml`), 29 Des pindah ke **Vercel** → workflow dihapus
 - [x] **Tahap 2 — Semua halaman** (struktur modular, lihat `frontend/README.md`)
   - [x] Dashboard (`dashboard`)
   - [x] Transaksi + baca struk (`transaksi`)
@@ -36,7 +36,8 @@ Terakhir diupdate: 29 Desember 2026 (perbaikan baca struk + persiapan GitHub)
    Frontend-nya (`transaksi`) jalan di versi server lama juga (tipe dianggap Pengeluaran kalau server belum ngirim).
 5. Lu: benerin data yang ketemu di analisa (transfer gaji yang kesimpen Pengeluaran, VA yang kesimpen 2x,
    kategori yang salah klik) **di sheet transaksi dan di Log Baca** (hapus barisnya / benerin kolom "hasil akhir").
-6. Lu: naikin ke GitHub (lihat "GitHub" di bawah).
+6. Lu: repo udah di GitHub. Hosting pindah ke Vercel: hapus folder `.github` (workflow GitHub Pages), commit + sync,
+   terus import repo di Vercel (lihat "GitHub + Vercel" di bawah).
 7. Berikutnya (saran): peringatan dobel pas Simpan → halaman Statistik Belajar → tebak kategori pas ngetik manual.
 
 ## Analisa Log Baca struk (29 Des 2026)
@@ -99,20 +100,24 @@ Sampelnya kecil, jadi angka di bawah cuma gambaran.
 **Laptop**
 1. `cd frontend` → `npm install` → salin `.env.example` jadi `.env.local` → isi `VITE_API_URL` → `npm run dev`.
 
-**GitHub (lewat VS Code)**
-0. Udah (29 Des): `frontend/src/komponen/` dihapus, workflow ada di `.github/workflows/frontend.yml`,
-   `frontend/.env.example` isinya contoh (URL asli cukup di `.env.local` & GitHub Variables).
-1. `.gitignore` di folder utama udah ada: `node_modules/`, `dist/`, `.env.local`, `.clasprc.json` nggak ikut ke-upload.
-2. VS Code buka folder `Catet duit` (folder utama, bukan `frontend`) → Source Control → Publish to GitHub.
-   Branch harus `main` (workflow cuma jalan di `main`). Repo **public** kalau pakai GitHub gratis (Pages di repo private
-   butuh paket berbayar).
-3. GitHub → Settings → Pages → Source: **GitHub Actions**.
-4. Settings → Secrets and variables → Actions → **Variables** → `VITE_API_URL` = URL `/exec`.
-5. Actions → jalanin ulang "Frontend ke GitHub Pages" (atau push lagi) → situs di `https://<username>.github.io/<nama-repo>/`.
-- Kode Apps Script tetap dikirim pakai `clasp push` + versi deployment baru; GitHub cuma nyimpen kodenya.
-- Sebelum public, contoh angka di komentar kode & HANDOFF udah diganti angka karangan (bukan dari struk lu).
+**GitHub + Vercel**
+1. Udah (29 Des): repo `ihsan2k17/Catet-duit` branch `main` (commit pertama `39e6f04`). `.gitignore` bikin
+   `node_modules/`, `dist/`, `.env.local`, `.clasprc.json` nggak ikut. `frontend/.env.example` isinya contoh.
+2. GitHub Pages nggak dipakai: hapus folder `.github` (biar workflow-nya nggak jalan & gagal tiap push), commit, sync.
+   Variable `VITE_API_URL` di GitHub boleh dihapus (nggak kepakai lagi).
+3. vercel.com → login pakai GitHub → Add New → Project → Import `Catet-duit`.
+4. Root Directory: **`frontend`**. Framework: Vite. Build `npm run build`, output `dist` (bawaan).
+   Environment Variables: `VITE_API_URL` = URL `/exec`. → Deploy → situs di `https://<project>.vercel.app`.
+5. Seterusnya tiap push ke `main` otomatis deploy. Ganti `VITE_API_URL` → harus Redeploy.
+- Repo boleh private (Vercel gratis bisa baca repo private, setahu gua; cek lagi di halaman harga Vercel).
+- Kode Apps Script tetap dikirim pakai `clasp push` + versi deployment baru; GitHub/Vercel nggak nyentuh Apps Script.
+- Contoh angka di komentar kode & HANDOFF udah diganti angka karangan (bukan dari struk lu).
 
 ## File yang berubah / baru
+
+**Pindah hosting ke Vercel**
+- `frontend/README.md` (bagian "Online (Vercel)"), `frontend/vite.config.ts` (komentar), `HANDOFF.md`
+- Dihapus manual sama lu: `.github/` (workflow GitHub Pages)
 
 **Persiapan GitHub**
 - `.gitignore` (baru, folder utama)
@@ -136,23 +141,22 @@ Sampelnya kecil, jadi angka di bawah cuma gambaran.
 - `src/server/Api.js` (baru)
 - `frontend/` (baru): `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`, `index.html`,
   `.env.example`, `.gitignore`, `README.md`, `public/favicon.svg`, `src/**`
-- `frontend/github-pages.yml` (baru, harus dipindah ke `.github/workflows/frontend.yml`)
+- `frontend/github-pages.yml` (baru; dipindah ke `.github/workflows/frontend.yml`, terus dihapus pas pindah ke Vercel)
 - `HANDOFF.md` (baru)
 
 ## Commit terakhir
 
-Belum ada. Gua nggak bisa jalanin git di laptop lu, dan lu mau commit setelah semua menu jadi.
-Sekarang semua menu udah ada → abis hapus file lama & ngecek, saran:
-`git status` → `git add -A` → `git commit -m "Frontend React modular: semua halaman"`.
-Perbaikan baca struk bisa commit terpisah: `git add src/server frontend/src/modules/transaksi HANDOFF.md` →
-`git commit -m "Baca struk: layar m-banking, tebak tipe, model lebih ketat"`.
+`39e6f04` "first commit" (29 Des 2026): semua kode (Apps Script `src/` + `frontend/` + workflow), 176 file,
+udah di-push ke GitHub `ihsan2k17/Catet-duit` branch `main`. Email commit pakai noreply GitHub.
+Dicek dari `.git/index`: `node_modules`, `dist`, `.env.local` nggak ikut.
 
 ## Catatan teknis
 
 - Request ke Apps Script pakai `Content-Type: text/plain` dan tanpa header tambahan, karena Apps Script nggak bisa
   ngejawab preflight CORS. Token login dikirim sebagai argumen pertama (sama kayak `google.script.run`).
 - Fungsi server yang bisa dipanggil cuma yang ada di `AKSI_API` (Api.js). Fungsi baru → tambahin namanya di situ.
-- Halaman disimpen di hash URL (`#/dashboard`) biar jalan di GitHub Pages tanpa setting server, dan tombol Back jalan.
+- Halaman disimpen di hash URL (`#/dashboard`) biar jalan di hosting statis mana aja (Vercel / GitHub Pages) tanpa aturan
+  rewrite, dan tombol Back jalan.
 - Di versi React, halaman di-scroll biasa (nggak ada kotak scroll di dalam halaman), jadi masalah HP di versi lama
   (pita putih dari iframe Google, tombol susah dipencet) harusnya hilang. Ini dites di emulasi Chrome, belum di HP lu.
 - Tes lokal pakai mock server yang ngejalanin kode Apps Script asli (`Api.js` + semua file `src/server`).

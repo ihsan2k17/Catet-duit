@@ -83,3 +83,17 @@ src/
 3. Gabungin di `src/app/routes.ts`: `...halamanFitur`.
 4. Bikin menunya di halaman Kelola Menu (key sama persis kayak `keymenu`).
 5. Fungsi server baru → tambahin namanya di `AKSI_API` di `src/server/Api.js`, terus `clasp push` + deploy versi baru.
+
+## Online (Vercel)
+
+Vercel ambil kode dari GitHub, build, terus pasang. Tiap push ke `main` otomatis ke-deploy ulang.
+
+| Setting di Vercel | Isi |
+|---|---|
+| Root Directory | `frontend` (wajib: repo-nya juga berisi kode Apps Script di `src/`) |
+| Framework Preset | Vite (biasanya kedeteksi otomatis) |
+| Build Command / Output | `npm run build` / `dist` (bawaan) |
+| Environment Variable | `VITE_API_URL` = URL web app Apps Script yang `/exec` |
+
+`VITE_API_URL` dibaca pas build, jadi abis ngubah nilainya harus **Redeploy** (Deployments → ⋯ → Redeploy).
+Halaman pakai hash (`#/dashboard`), jadi nggak perlu `vercel.json` / aturan rewrite.

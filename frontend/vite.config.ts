@@ -1,8 +1,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// base './' → file hasil build pakai alamat relatif, jadi jalan di GitHub Pages
-// (https://<user>.github.io/<nama-repo>/) tanpa perlu ngatur nama repo di sini.
+// base './' → file hasil build pakai alamat relatif, jadi jalan di domain sendiri (Vercel: https://<project>.vercel.app/)
+// maupun di subfolder (GitHub Pages: https://<user>.github.io/<nama-repo>/) tanpa ngubah apa-apa di sini.
 export default defineConfig({
   base: './',
   plugins: [react()],
